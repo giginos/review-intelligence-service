@@ -1,6 +1,6 @@
 # Dependencies and licenses
 
-The requirements in this file come from [the product brief, sections 9–11](../../PRODUCT_BRIEF.md#11-dependency-and-license-management). Candidate versions were checked against public upstream documentation on 28 December 2026. [P1 build evidence](#p1-build-evidence) will record the bootstrap verification. Later candidates still need explicit approval before introduction.
+The requirements in this file come from [the product brief, sections 9–11](../../PRODUCT_BRIEF.md#11-dependency-and-license-management). Candidate versions were checked against public upstream documentation on 28 December 2026. [P1 build evidence](#p1-build-evidence) records the verified bootstrap. Later candidates still need explicit approval before introduction.
 
 The latest generally available Spring Boot release verified on that date is **4.2.1**. The latest Java LTS is **25**. The proposed JDK distribution is Corretto **25.0.5.1.2**. Recheck upstream versions and compatibility before approval and bootstrap under [ENG-001](engineering-quality.md). [Spring Boot release listing](https://github.com/spring-projects/spring-boot/releases) · [Spring Boot 4.2.1](https://github.com/spring-projects/spring-boot/releases/tag/v4.2.1) · [Java support roadmap](https://www.oracle.com/java/technologies/java-se-support-roadmap.html) · [Corretto 25.0.5.1.2 and checksums](https://github.com/corretto/corretto-25/releases/tag/25.0.5.1.2)
 
@@ -37,4 +37,15 @@ Limits and DTO/schema checks can use Java and Jackson for the fixed first contra
 
 ## P1 build evidence
 
-P1 records the resolved build graph, test results, and disposition of dependency advisories.
+On 28 December 2026, Corretto 25.0.5.1.2 and Maven 3.10.3 passed published checksum verification. The Maven Central build resolved Boot 4.2.1, Framework 7.1.1 and JUnit 6.1.3. The executed build plugins were Clean 3.5.0, Resources 3.5.0, Compiler 3.16.0, JAR 3.5.1, Surefire and Failsafe 3.6.1, Boot 4.2.1 and JaCoCo 0.8.16. The project excludes the unused default logging stack and Boot archive tools from this CLI slice. Review logging dependencies again when a later starter needs them. [Logback release evidence](https://logback.qos.ch/news.html) · [Boot archive tools](https://docs.spring.io/spring-boot/maven-plugin/packaging.html#packaging-examples-jar-tools)
+
+The resolved POM metadata includes Apache-2.0, EPL-2.0 and Classpath Exception choices in the project graph. Jakarta Annotations 3.0.0 offers EPL-2.0 or GPL-2.0 with the Classpath Exception. Build-only JavaParser and JNA offer Apache-2.0 alongside an LGPL alternative. The remaining plugin graph reports Apache, BSD-family, EPL and JDOM license terms. Distribution still requires checking the actual notices and any bundled third-party licenses in the selected artifact.
+
+The public OSV query covered 99 Maven coordinates from the runtime/test classpath and plugin realms. The reported matches were confined to plugin realms. The scan is evidence for the observed graph and date and does not establish that the build is free of vulnerabilities.
+
+| Advisory | Observed build scope before remediation | Approved remediation |
+|---|---|---|
+| [CVE-2025-67030](https://github.com/advisories/GHSA-6fmv-xxpf-w3cw), high | Plexus Utils 4.0.2 in Maven Clean, 3.6.0 in Maven Resources, 3.5.1 in Boot packaging and 3.0.24 in JaCoCo. These are build-only. The advisory concerns archive extraction. | Verified plugin-scope pins to 4.0.3 for Clean and 3.6.1 for Resources, Boot and JaCoCo. Preserve the existing major lines and review the overrides when upgrading the plugins. |
+| [CVE-2025-48924](https://github.com/advisories/GHSA-j288-q9x7-2f5v), moderate | Commons Lang 3.16.0 in Boot packaging. The advisory concerns class-name handling. | Verified a plugin-scope pin to 3.18.0 for Boot packaging. Review the override when upgrading Spring Boot. |
+
+After the user approved the pins, the affected plugin realms resolved the patched versions. A second OSV query returned zero matches across the 95 resolved Maven coordinates inspected. The packaged CLI contains neither of the overridden libraries. Full verification passed locally with four unit tests, two integration tests, and 84.6% unit-only line coverage.
