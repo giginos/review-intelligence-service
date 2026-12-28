@@ -25,9 +25,8 @@ PATTERNS = {
 }
 CREDENTIAL_TERM = r"password|pgpassword|passwd|passphrase|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token"
 KEY = rf"[\w.-]*(?:{CREDENTIAL_TERM})[\w.-]*"
-CODE_KEY = rf"(?:[\w.-]*[_.-])?(?:{CREDENTIAL_TERM})(?:[-_]file)?"
 ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+|-\s+)?['"]?({KEY})['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
-CODE_ASSIGNMENT = re.compile(rf"""\b{CODE_KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
+CODE_ASSIGNMENT = re.compile(rf"""\b{KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
 PROPERTIES_WHITESPACE = " \t\f"
 PROPERTIES_FIELD = re.compile(r"((?:\\.|[^\\=: \t\f])*)[ \t\f]*[=:]?[ \t\f]*(.*)\Z")

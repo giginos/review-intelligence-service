@@ -390,6 +390,12 @@ class CheckSecretsTest(unittest.TestCase):
             "staged-config:1: literal credential value",
         ], list(scan(self.root)))
 
+    def test_code_scanner_keeps_camel_case_credential_keys(self):
+        field = "database" + "Password"
+        value = "fixture-value"
+        self.write("settings.py", f'{field} = "{value}"')
+        self.assertEqual(["settings.py:1: literal credential value"], list(scan(self.root)))
+
     def test_shell_command_reference_inside_single_quotes_is_literal(self):
         field = "PG" + "PASSWORD"
         value = '$(cat "$POSTGRES_PASSWORD_FILE")'
