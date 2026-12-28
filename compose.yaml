@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    environment:
+      POSTGRES_DB: ari
+      POSTGRES_USER: ari_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - source: postgres_password
+        mode: 0400
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  service:
+    build:
+      context: .
+      target: service
+    command: ["--help"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tests:
+    build:
+      context: .
+      target: tests
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+secrets:
+  postgres_password:
+    environment: ARI_DB_PASS
+
+volumes:
+  postgres_data:

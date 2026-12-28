@@ -8,7 +8,7 @@ import sys
 from xml.parsers import expat
 
 
-LOCAL_DIRECTORIES = {".aws", ".gnupg", ".idea", ".m2", ".ssh"}
+LOCAL_DIRECTORIES = {".ari-local", ".aws", ".gnupg", ".idea", ".m2", ".ssh"}
 LOCAL_FILES = re.compile(
     r"(?i)^(?:\.env(?!\.(?:example|sample)$)(?:\..*)?|id_(?:rsa|ed25519)|"
     r"\.pgpass|pgpass\.conf|settings-security4?\.xml|credentials\.json|service-account\.json|(?:application-)?secrets?\.(?:json|properties|ya?ml)|"
@@ -23,8 +23,9 @@ PATTERNS = {
     ),
     "URL credentials": re.compile(r"\b(?:[a-z][a-z0-9+.-]*:)+//[^/\s:@]+:[^/\s@]+@", re.IGNORECASE),
 }
-KEY = r"[\w.-]*(?:password|passwd|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token)[\w.-]*"
-ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+)?['"]?{KEY}['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
+KEY = r"(?:[\w.-]*[_.-])?(?:password|pgpassword|passwd|passphrase|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token)(?:[-_]file)?"
+ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+|-\s+)?['"]?({KEY})['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
+CODE_ASSIGNMENT = re.compile(rf"""\b{KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
 PROPERTIES_WHITESPACE = " \t\f"
 PROPERTIES_FIELD = re.compile(r"((?:\\.|[^\\=: \t\f])*)[ \t\f]*[=:]?[ \t\f]*(.*)\Z")
@@ -41,6 +42,10 @@ XML_CREDENTIAL_TAGS = {"password", "privatekey", "passphrase", "accesstoken", "a
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
+COMPOSE_SECRET_PATH = re.compile(r"/run/secrets/[a-zA-Z0-9_.-]+")
+SECRET_FILE_COMMAND = re.compile(r"""\$\(cat ["']?\$[A-Z_][A-Z_0-9]*_FILE["']?\)""")
+CONFIG_SUFFIXES = {".cfg", ".conf", ".ini", ".json", ".properties", ".sh", ".toml", ".yaml", ".yml"}
+CODE_SUFFIXES = {".java", ".js", ".kt", ".py", ".ts"}
 YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<comment>(?<!\S)#)""")
 
 
@@ -53,7 +58,13 @@ def yaml_value(value):
 
 def is_literal(value):
     value = value.strip().strip("'\x22").strip()
-    return bool(value) and ENV_REFERENCE.fullmatch(value) is None
+    return bool(value) and not (ENV_REFERENCE.fullmatch(value) or SECRET_FILE_COMMAND.fullmatch(value))
+
+
+def is_literal_assignment(key, value):
+    if key.endswith("_FILE") and COMPOSE_SECRET_PATH.fullmatch(value.strip().strip("'\x22")):
+        return False
+    return is_literal(value)
 
 
 def decode_property(text):
@@ -264,6 +275,7 @@ def scan(root):
         contents = contents.replace("\r\n", "\n").replace("\r", "\n")
         lines = contents.split("\n")
         raw_patterns = set()
+        config = suffix in CONFIG_SUFFIXES or path.name.startswith(".env") or contents.startswith("#!/bin/sh")
         for number, line in enumerate(lines, start=1):
             if suffix == ".properties":
                 continue
@@ -272,13 +284,17 @@ def scan(root):
                 yield f"{name}:{number}: {label}"
             if suffix == ".json":
                 continue
-            assignment = ASSIGNMENT.fullmatch(line)
+            assignment = ASSIGNMENT.fullmatch(line) if config else None
             if assignment:
-                value = yaml_value(assignment[1]) if suffix in {".yaml", ".yml"} else assignment[1]
-                if is_literal(value):
+                key, value = assignment.groups()
+                if suffix in {".yaml", ".yml"}:
+                    value = yaml_value(value)
+                if is_literal_assignment(key, value):
                     yield f"{name}:{number}: literal credential value"
                     continue
-            if any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line)):
+            code_assignment = CODE_ASSIGNMENT.search(line) if suffix in CODE_SUFFIXES else None
+            if ((code_assignment and is_literal(code_assignment[2]))
+                    or any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line))):
                 yield f"{name}:{number}: literal credential value"
 
         if suffix == ".json":

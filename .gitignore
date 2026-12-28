@@ -32,3 +32,6 @@ settings-security.xml
 settings-security4.xml
 .pgpass
 pgpass.conf
+
+# Generated local Docker credentials and developer settings
+/.ari-local/

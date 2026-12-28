@@ -131,56 +131,39 @@ class Skipped(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("No passing tests", result.stderr)
 
-    def test_hook_anchors_maven_to_the_snapshot_and_ignores_shell_defaults(self):
+    def test_hook_runs_docker_workflow_from_the_snapshot_with_make_defaults_present(self):
         hooks = self.repo / ".githooks"
         hooks.mkdir()
         for filename in ("pre-commit", "check_secrets.py", "run_tests.py", "verify"):
             shutil.copyfile(Path(__file__).with_name(filename), hooks / filename)
-        for test_file in ("test_check_secrets.py", "test_staged_snapshot.py"):
-            (hooks / test_file).write_text("""
+        ops = self.repo / "ops"
+        ops.mkdir()
+        for test_file in (hooks / "test_check_secrets.py", hooks / "test_staged_snapshot.py", ops / "test_fixture.py"):
+            test_file.write_text("""
 import unittest
 class Fixture(unittest.TestCase):
     def test_passing(self):
         self.assertTrue(True)
 """)
-        (self.repo / "pom.xml").touch()
-        self.git("add", ".")
-
-        tmpdir = self.repo / "nested temp"
-        tmpdir.mkdir()
-        (self.repo / ".mvn").mkdir()
-        toolchain = self.repo / "toolchain"
-        toolchain.mkdir()
-        maven = toolchain / "mvn"
-        maven.write_text("""#!/bin/sh
+        (ops / "compose.sh").write_text("""#!/bin/sh
 set -eu
-test "$MAVEN_BASEDIR" = "$(pwd -P)"
-test "$MAVEN_SKIP_RC" = 1
-test -z "$MAVEN_ARGS"
-test -z "${MAVEN_OPTS:-}${MAVEN_DEBUG_OPTS:-}${JAVA_TOOL_OPTIONS:-}${JDK_JAVA_OPTIONS:-}${_JAVA_OPTIONS:-}"
-test ! -e .mvn
+test "$1" = integration-test
+test -f .githooks/verify
 if git rev-parse --show-toplevel >/dev/null 2>&1; then
-    printf '%s\\n' 'Maven found the checkout Git root.' >&2
     exit 1
 fi
-test "$1" = --file
-test "$2" = "$MAVEN_BASEDIR/pom.xml"
-test "$3" = clean
-test "$4" = verify
+printf '%s\\n' 'fixture compose ran'
 """)
-        maven.chmod(0o755)
-        for name in (tmpdir.name, "nested:temp"):
-            with self.subTest(tmpdir=name):
-                (self.repo / name).mkdir(exist_ok=True)
-                result = subprocess.run(
-                    ["sh", ".githooks/pre-commit"], cwd=self.repo, capture_output=True, text=True,
-                    env=dict(self.git_env, TMPDIR=name, MAVEN_BASEDIR=str(self.repo), MAVEN_ARGS="--version",
-                             MAVEN_OPTS="-version", MAVEN_DEBUG_OPTS="-version", JAVA_TOOL_OPTIONS="-version",
-                             JDK_JAVA_OPTIONS="-version", _JAVA_OPTIONS="-version",
-                             PATH=str(toolchain) + os.pathsep + os.environ["PATH"]),
-                )
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual([], list((self.repo / name).glob("ari-pre-commit.*")))
+        self.git("add", ".")
+        tmpdir = self.repo / "nested temp"
+        tmpdir.mkdir()
+        result = subprocess.run(
+            ["sh", ".githooks/pre-commit"], cwd=self.repo, capture_output=True, text=True,
+            env=dict(self.git_env, TMPDIR=tmpdir.name, MAKEFLAGS="-n"),
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("fixture compose ran", result.stdout)
+        self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
 
     def test_installed_hook_rejects_an_index_change_during_verification(self):
         hooks = self.repo / ".githooks"

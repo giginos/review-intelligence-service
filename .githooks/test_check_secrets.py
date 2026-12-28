@@ -91,6 +91,23 @@ class CheckSecretsTest(unittest.TestCase):
         self.write("settings.json", body)
         self.assertIn("literal credential", list(scan(self.root))[0])
 
+    def test_allows_compose_secret_file_and_flags_literal_list_items(self):
+        self.write("compose.yaml", "POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password\n")
+        self.assertEqual([], list(scan(self.root)))
+        self.write("compose.yaml", "  - POSTGRES_PASSWORD=fixture-value\n")
+        self.assertIn("literal credential", list(scan(self.root))[0])
+
+    def test_allows_reading_a_secret_from_an_external_file(self):
+        body = 'PGPASSWORD' + '=' + '$(cat "$POSTGRES_PASSWORD_FILE")'
+        self.write("ops.sh", body)
+        self.assertEqual([], list(scan(self.root)))
+
+    def test_distinguishes_literal_source_credentials_from_computed_values(self):
+        self.write("config.py", "password = read_from_environment()\n")
+        self.assertEqual([], list(scan(self.root)))
+        self.write("config.py", "password " + '= "fixture-value"\n')
+        self.assertIn("literal credential", list(scan(self.root))[0])
+
     def test_rejects_private_keys_and_local_configuration_files(self):
         self.write("notes.txt", "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n")
         self.write("fixtures/.env", "MODE=local\n")

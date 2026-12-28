@@ -1,0 +1,72 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCKER_STUB = r"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+secret = Path(os.environ["ARI_DB_PASS_FILE"])
+secret_available = secret.is_file() and os.environ.get("ARI_DB_PASS") == secret.read_text().strip()
+with open(os.environ["ARI_DOCKER_TEST_LOG"], "a") as log:
+    log.write(json.dumps([args, str(secret), secret_available]) + "\n")
+if "run" in args and "tests" in args:
+    sys.exit(int(os.environ.get("ARI_DOCKER_TEST_EXIT", "0")))
+"""
+
+
+class DockerWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        shutil.copy(ROOT / "Makefile", self.root)
+        (self.root / "ops").mkdir()
+        shutil.copy(ROOT / "ops" / "compose.sh", self.root / "ops")
+        docker = self.root / "docker"
+        docker.write_text(DOCKER_STUB, encoding="utf-8")
+        docker.chmod(0o755)
+        self.trace = self.root / "trace.jsonl"
+
+    def run_make(self, target, test_exit=0):
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
+                   ARI_DOCKER_TEST_LOG=str(self.trace), ARI_DOCKER_TEST_EXIT=str(test_exit))
+        return subprocess.run(["make", target], cwd=self.root, env=env, capture_output=True, text=True)
+
+    def test_run_starts_database_before_starting_service(self):
+        result = self.run_make("run")
+        self.assertEqual(0, result.returncode, result.stderr)
+        first, second = [json.loads(line) for line in self.trace.read_text().splitlines()]
+        self.assertEqual(["up", "-d", "--wait", "--wait-timeout", "60", "postgres"], first[0][3:])
+        self.assertEqual(["run", "--build", "--no-deps", "--rm", "service", "--help"], second[0][3:])
+        secret = Path(first[1])
+        self.assertTrue(first[2])
+        self.assertEqual(0o600, stat.S_IMODE(secret.stat().st_mode))
+        self.assertEqual(64, len(secret.read_text().strip()))
+        original = secret.read_text()
+        retry = self.run_make("run")
+        self.assertEqual(0, retry.returncode, retry.stderr)
+        self.assertEqual(original, secret.read_text())
+
+    def test_failed_integration_run_removes_only_its_own_project(self):
+        result = self.run_make("integration-test", test_exit=9)
+        self.assertNotEqual(0, result.returncode)
+        calls = [json.loads(line) for line in self.trace.read_text().splitlines()]
+        self.assertEqual(["up", "exec", "run", "down"], [call[0][3] for call in calls])
+        project = calls[0][0][2]
+        self.assertTrue(project.startswith("ari-test-"))
+        self.assertTrue(all(call[0][2] == project and call[2] for call in calls))
+        self.assertIn("--volumes", calls[-1][0])
+        self.assertFalse(Path(calls[0][1]).exists())
+        self.assertEqual([], list((self.root / ".ari-local").iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

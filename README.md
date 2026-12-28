@@ -12,9 +12,11 @@ java -jar target/review-intelligence.jar --help
 
 Verification runs the unit and integration suites and enforces the unit-only line coverage threshold. The build uses Maven Central.
 
+For the automated Docker workflow, run `make run` or `make integration-test`. See the [runbook](RUNBOOK.md) for setup, generated local credentials, and cleanup.
+
 ## Local commit checks
 
-With Python 3 and the project Java and Maven versions on your path, install the reviewed hook outside the checkout:
+With Python 3 and the Docker prerequisites in the [runbook](RUNBOOK.md), install the reviewed hook outside the checkout:
 
 ```sh
 (
@@ -140,4 +142,4 @@ print(sum(field.startswith(b"worktree ") for field in listing.split(b"\0")))
 )
 ```
 
-The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. The installer leaves the hooks path in place when an include controls it or when its config scope has branch-conditional includes. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
+The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. The installer leaves the hooks path in place when an include controls it or when its config scope has branch-conditional includes. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook and Docker workflow suite and runs Docker integration verification against the snapshot. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
