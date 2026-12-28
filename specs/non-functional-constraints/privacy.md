@@ -1,0 +1,7 @@
+# Privacy and source rights
+
+- **PRIV-001** establishes a source gate before real data collection or processing. Document source and provider terms, acquisition permission, allowed storage, retention, derivative results, quote display, commercial reuse and any required takedown support. Treat public visibility as insufficient evidence of permission. Prefer synthetic or explicitly authorized data when rights are unclear.
+- **PRIV-002** requires purpose and lawful-basis review, data minimization before persistence and model submission, and handling of sensitive content. Exclude unnecessary account names, contact information and raw payloads. Scope access, retention, logs, exports and backups. Determine controller/processor roles and any transfer terms before external processing. An explicit opt-in to a paid operation alone does not establish a lawful basis. [GDPR text](https://eur-lex.europa.eu/eli/reg/2016/679)
+- **PRIV-003** requires a deletion and invalidation policy covering source text, provenance where required, derived needs, caches, snapshots, displayed results, exports and backups under ARI's control. Record invalidation metadata only where permitted. Prohibit reuse of revoked evidence. The exact policy and source-specific periods are open before real data.
+
+Proposed for the synthetic slice is deletion by source record or dataset, invalidation of dependent artifacts and an unavailable state for affected stored results. Preserve only authorized references when rights allow retention. Keep real inputs out of the repository and fixtures.

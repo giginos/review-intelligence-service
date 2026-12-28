@@ -1,0 +1,18 @@
+# Aikanet Review Intelligence
+
+## Skills
+
+- Use available skills when they meaningfully fit the task. Mention the skill and its scope when first applying it. Follow the same explicit approval requirements for build changes, dependencies and external actions when working through a skill.
+
+## Repository workflow
+
+- Start with [the spec index](specs/README.md) and [the product brief](PRODUCT_BRIEF.md). Planning only until the user explicitly approves implementation.
+- Keep each behavioral requirement under one stable spec ID. Trace changes and acceptance tests to those IDs. Update and review the spec before behavior changes, then keep the spec, tests and implementation synchronized in the same PR stack. Escalate material conflicts before implementation.
+- Keep PRs small, independently reviewable and limited to their agreed slice. Record decisions requiring rationale in ADRs and link them from the relevant spec. In the PR, record which acceptance criteria were verified and any remaining gaps.
+- Stage every source, test, spec and configuration file required by the slice before committing. Review the staged file list and `git status --short` for missing files. Keep unrelated changes, generated artifacts and secrets out of the commit.
+- Request GitHub Copilot as a reviewer on every GitHub pull request and verify the review request. Report if GitHub rejects the request or Copilot is unavailable.
+- Progress independently where approved specs provide sufficient guidance. Document planning assumptions, gather open questions together and pause only for explicit approval gates or decisions that materially affect architecture, security, licensing, costs or business requirements.
+- Apply [engineering quality](specs/non-functional-constraints/engineering-quality.md) to every implementation slice. Verify the latest stable Spring Boot and latest Java LTS at bootstrap, avoid deprecated APIs, follow KIS and SOLID, use Spring Data access abstractions, and drive changes with unit and integration tests. Require at least 80% unit-test line coverage.
+- Create and evolve database tables through versioned migrations as specified in [FC-013](specs/functional-constraints/README.md#fc-013-database-schema-migrations).
+- Obtain explicit user approval before initializing a build, implementing, adding dependencies or plugins, creating external accounts, collecting real external data, incurring paid calls or deploying. Document license and security evidence before introducing dependencies.
+- Use synthetic or explicitly authorized data. Keep employer data, credentials and code out of the project. Keep secrets out of Git, logs and model inputs. Treat reviews and model outputs as untrusted. Keep the POC local by default.
