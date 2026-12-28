@@ -20,12 +20,41 @@ With Python 3 and the project Java and Maven versions on your path, install the 
 (
     set -eu
     cd "$(git rev-parse --show-toplevel)"
+    unset GIT_CONFIG
     checkout="$(pwd -P)"
-    hook_dir="$(git rev-parse --path-format=absolute --git-common-dir)/ari-hooks"
+    setting="$(git config --show-scope --get core.hooksPath)" || [ "$?" -eq 1 ]
+    case "$setting" in
+        command[[:space:]]*)
+            printf '%s\n' 'Remove the command-scope hooks override before installing ARI hooks.' >&2
+            exit 1 ;;
+    esac
+    common_hooks="$(git rev-parse --path-format=absolute --git-common-dir)/ari-hooks"
+    worktree_config="$(git config --local --type=bool --get extensions.worktreeConfig)" || [ "$?" -eq 1 ]
+    if [ "$worktree_config" = true ]; then
+        scope=--worktree
+        hook_dir="$(git rev-parse --path-format=absolute --git-dir)/ari-hooks"
+    else
+        scope=--local
+        hook_dir="$common_hooks"
+    fi
     active_hooks="$(git rev-parse --path-format=absolute --git-path hooks)"
     reviewed="$(git --no-replace-objects rev-parse --verify HEAD:.githooks/pre-commit)"
-    if [ -L "$hook_dir" ] || [ -d "$hook_dir/pre-commit" ]; then
-        printf '%s\n' 'The ARI hook destination must accept the reviewed pre-commit file.' >&2
+
+    is_reviewed_ari_hook() {
+        [ -f "$1" ] && [ ! -L "$1" ] || return 1
+        fingerprint="$(git hash-object --no-filters -- "$1")" || return 1
+        [ "$fingerprint" = "$reviewed" ] && return 0
+        history="$(git --no-replace-objects rev-list --objects HEAD -- .githooks/pre-commit)" || return 1
+        printf '%s\n' "$history" | grep -Fxq "$fingerprint .githooks/pre-commit"
+    }
+
+    destination="$hook_dir/pre-commit"
+    if [ -L "$hook_dir" ]; then
+        printf '%s\n' 'The ARI hooks directory must be a physical directory.' >&2
+        exit 1
+    fi
+    if { [ -e "$destination" ] || [ -L "$destination" ]; } && ! is_reviewed_ari_hook "$destination"; then
+        printf '%s\n' 'The ARI destination contains an existing hook. Review and migrate it before installing.' >&2
         exit 1
     fi
     if [ -d "$active_hooks" ]; then
@@ -36,8 +65,8 @@ With Python 3 and the project Java and Maven versions on your path, install the 
             [ -f "$hook" ] && [ -x "$hook" ] || continue
             case "$hook" in
                 *.sample) continue ;;
-                "$checkout/.githooks/pre-commit")
-                    if [ "$(git hash-object --no-filters -- "$hook")" = "$reviewed" ]; then
+                "$checkout/.githooks/pre-commit"|"$common_hooks/pre-commit")
+                    if is_reviewed_ari_hook "$hook"; then
                         continue
                     fi ;;
             esac
@@ -51,9 +80,13 @@ With Python 3 and the project Java and Maven versions on your path, install the 
     trap 'rm -f "$bootstrap"' 0
     git --no-replace-objects cat-file blob "$reviewed" > "$bootstrap"
     chmod 755 "$bootstrap"
-    mv "$bootstrap" "$hook_dir/pre-commit"
-    git config --local core.hooksPath "$hook_dir"
+    mv "$bootstrap" "$destination"
+    git config "$scope" core.hooksPath "$hook_dir"
+    if [ "$(git rev-parse --path-format=absolute --git-path hooks)" != "$hook_dir" ]; then
+        printf '%s\n' 'Git is still configured to use a different hooks directory. Check the effective core.hooksPath.' >&2
+        exit 1
+    fi
 )
 ```
 
-If Git already uses another active hook, the installer stops before switching directories. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
+The installer respects worktree-specific Git configuration when enabled. Otherwise the hooks setting is shared by the clone. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.

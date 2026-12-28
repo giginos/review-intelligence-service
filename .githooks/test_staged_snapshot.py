@@ -303,11 +303,11 @@ wait
                  "commit", "--quiet", "-m", "Stage reviewed hook")
         return hook
 
-    def run_installer(self):
+    def run_installer(self, checkout=None, env=None):
         readme = HOOK.parents[1] / "README.md"
         local_checks = readme.read_text().split("## Local commit checks", 1)[1]
         installer = local_checks.split("```sh\n", 1)[1].split("```", 1)[0]
-        return subprocess.run(["sh", "-c", installer], cwd=self.repo, env=self.git_env,
+        return subprocess.run(["sh", "-c", installer], cwd=checkout or self.repo, env=env or self.git_env,
                               capture_output=True, text=True, timeout=10)
 
     def test_installer_preserves_active_hooks_in_effective_directory(self):
@@ -359,6 +359,76 @@ wait
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual((self.repo / ".git" / "ari-hooks").resolve(),
                          Path(self.git("config", "--get", "core.hooksPath").decode().strip()))
+
+    def test_installer_updates_only_the_linked_worktree_hooks_path(self):
+        self.stage_reviewed_hook()
+        self.git("config", "--local", "core.hooksPath", "shared hooks")
+        self.git("config", "--local", "extensions.worktreeConfig", "true")
+        linked = self.repo.parent / "linked checkout"
+        self.git("worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
+        self.git("-C", str(linked), "config", "--worktree", "core.hooksPath", "linked hooks")
+
+        result = self.run_installer(checkout=linked)
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        git_dir = self.git("-C", str(linked), "rev-parse", "--path-format=absolute", "--git-dir").decode().strip()
+        effective = self.git("-C", str(linked), "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+        self.assertEqual(Path(git_dir) / "ari-hooks", Path(effective.decode().strip()))
+        self.assertTrue((Path(git_dir) / "ari-hooks" / "pre-commit").is_file())
+        self.assertEqual(b"shared hooks", self.git("config", "--get", "core.hooksPath").strip())
+
+    def test_installer_refuses_a_command_scope_hooks_override(self):
+        self.stage_reviewed_hook()
+        self.git("config", "--local", "core.hooksPath", "shared hooks")
+        env = dict(self.git_env, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.hooksPath",
+                   GIT_CONFIG_VALUE_0="temporary hooks")
+
+        result = self.run_installer(env=env)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("command-scope", result.stderr)
+        self.assertEqual(b"shared hooks", self.git("config", "--get", "core.hooksPath").strip())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+
+    def test_installer_preserves_unrecognized_or_symlinked_destination_hook(self):
+        source = self.stage_reviewed_hook()
+        destination = self.repo / ".git" / "ari-hooks"
+        destination.mkdir()
+        target = destination / "pre-commit"
+        content = b"fixture custom hook\n"
+        (self.repo / "unrelated-file").write_bytes(content)
+        self.git("add", "unrelated-file")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                 "commit", "--quiet", "-m", "Stage unrelated file with the same bytes")
+        self.git("config", "--local", "core.hooksPath", str(destination))
+        for symlink in (False, True):
+            with self.subTest(symlink=symlink):
+                if symlink:
+                    target.symlink_to(source)
+                else:
+                    target.write_bytes(content)
+                result = self.run_installer()
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual(symlink, target.is_symlink())
+                self.assertEqual(source.read_bytes() if symlink else content, target.read_bytes())
+                target.unlink()
+
+    def test_installer_upgrades_an_earlier_reviewed_bootstrap(self):
+        source = self.stage_reviewed_hook()
+        destination = self.repo / ".git" / "ari-hooks"
+        first_install = self.run_installer()
+        self.assertEqual(0, first_install.returncode, first_install.stderr)
+        source.write_bytes(source.read_bytes() + b"\n# Reviewed fixture update\n")
+        self.git("add", ".githooks/pre-commit")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                 "commit", "--quiet", "-m", "Update the reviewed hook")
+
+        second_install = self.run_installer()
+
+        self.assertEqual(0, second_install.returncode, second_install.stderr)
+        self.assertEqual(source.read_bytes(), (destination / "pre-commit").read_bytes())
 
     def test_runner_rejects_an_empty_scanner_test_suite(self):
         (self.repo / "test_empty.py").touch()
