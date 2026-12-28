@@ -23,9 +23,11 @@ PATTERNS = {
     ),
     "URL credentials": re.compile(r"\b(?:[a-z][a-z0-9+.-]*:)+//[^/\s:@]+:[^/\s@]+@", re.IGNORECASE),
 }
-KEY = r"(?:[\w.-]*[_.-])?(?:password|pgpassword|passwd|passphrase|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token)(?:[-_]file)?"
+CREDENTIAL_TERM = r"password|pgpassword|passwd|passphrase|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token"
+KEY = rf"[\w.-]*(?:{CREDENTIAL_TERM})[\w.-]*"
+CODE_KEY = rf"(?:[\w.-]*[_.-])?(?:{CREDENTIAL_TERM})(?:[-_]file)?"
 ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+|-\s+)?['"]?({KEY})['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
-CODE_ASSIGNMENT = re.compile(rf"""\b{KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
+CODE_ASSIGNMENT = re.compile(rf"""\b{CODE_KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
 PROPERTIES_WHITESPACE = " \t\f"
 PROPERTIES_FIELD = re.compile(r"((?:\\.|[^\\=: \t\f])*)[ \t\f]*[=:]?[ \t\f]*(.*)\Z")
@@ -44,7 +46,6 @@ ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 COMPOSE_SECRET_PATH = re.compile(r"/run/secrets/[a-zA-Z0-9_.-]+")
 SECRET_FILE_COMMAND = re.compile(r"""\$\(cat ["']?\$[A-Z_][A-Z_0-9]*_FILE["']?\)""")
-CONFIG_SUFFIXES = {".cfg", ".conf", ".ini", ".json", ".properties", ".sh", ".toml", ".yaml", ".yml"}
 CODE_SUFFIXES = {".java", ".js", ".kt", ".py", ".ts"}
 YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<comment>(?<!\S)#)""")
 
@@ -58,12 +59,18 @@ def yaml_value(value):
 
 def is_literal(value):
     value = value.strip().strip("'\x22").strip()
-    return bool(value) and not (ENV_REFERENCE.fullmatch(value) or SECRET_FILE_COMMAND.fullmatch(value))
+    return bool(value) and not ENV_REFERENCE.fullmatch(value)
 
 
-def is_literal_assignment(key, value):
-    if key.endswith("_FILE") and COMPOSE_SECRET_PATH.fullmatch(value.strip().strip("'\x22")):
+def is_literal_assignment(key, value, suffix, shell):
+    value = value.strip()
+    if (suffix in {".yaml", ".yml"} and key.endswith("_FILE")
+            and COMPOSE_SECRET_PATH.fullmatch(value.strip("'\x22"))):
         return False
+    if shell:
+        expanded = value[1:-1] if value.startswith('"') and value.endswith('"') else value
+        if SECRET_FILE_COMMAND.fullmatch(expanded):
+            return False
     return is_literal(value)
 
 
@@ -275,7 +282,8 @@ def scan(root):
         contents = contents.replace("\r\n", "\n").replace("\r", "\n")
         lines = contents.split("\n")
         raw_patterns = set()
-        config = suffix in CONFIG_SUFFIXES or path.name.startswith(".env") or contents.startswith("#!/bin/sh")
+        shell = suffix == ".sh" or contents.startswith("#!/bin/sh")
+        config = suffix not in CODE_SUFFIXES or shell
         for number, line in enumerate(lines, start=1):
             if suffix == ".properties":
                 continue
@@ -289,7 +297,7 @@ def scan(root):
                 key, value = assignment.groups()
                 if suffix in {".yaml", ".yml"}:
                     value = yaml_value(value)
-                if is_literal_assignment(key, value):
+                if is_literal_assignment(key, value, suffix, shell):
                     yield f"{name}:{number}: literal credential value"
                     continue
             code_assignment = CODE_ASSIGNMENT.search(line) if suffix in CODE_SUFFIXES else None

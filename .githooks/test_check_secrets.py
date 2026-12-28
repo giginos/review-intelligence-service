@@ -293,6 +293,12 @@ class CheckSecretsTest(unittest.TestCase):
             "settings.json:5: literal credential value",
         ], list(scan(self.root)))
 
+    def test_treats_shell_like_text_in_a_json_credential_as_literal(self):
+        field = "password"
+        value = '$(cat "$POSTGRES_PASSWORD_FILE")'
+        self.write("settings.json", json.dumps({field: value}))
+        self.assertEqual(["settings.json:1: literal credential value"], list(scan(self.root)))
+
     def test_rejects_maven_and_postgres_local_credential_paths(self):
         for name in (".m2/settings.xml", "maven/settings-security.xml", ".pgpass", "db/pgpass.conf"):
             self.write(name, "")
@@ -364,6 +370,31 @@ class CheckSecretsTest(unittest.TestCase):
         self.write("shared-config", field + "=" + chr(92) + "\n    fixture-value\n")
         (self.root / "application.properties").symlink_to("shared-config")
         self.assertIn("application.properties:1: literal credential value", list(scan(self.root)))
+
+    def test_compose_support_preserves_decoded_camel_case_credential_keys(self):
+        field = "database" + "Password"
+        value = "fixture-value"
+        self.write("settings.properties", f"{field}={value}")
+        self.write("settings.json", json.dumps({field: value}))
+        self.assertEqual([
+            "settings.json:1: literal credential value",
+            "settings.properties:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_compose_support_preserves_environment_examples_and_extensionless_config(self):
+        field = "API_" + "TOKEN"
+        for name in (".ENV.EXAMPLE", "staged-config"):
+            self.write(name, f"{field}=fixture-value")
+        self.assertEqual([
+            ".ENV.EXAMPLE:1: literal credential value",
+            "staged-config:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_shell_command_reference_inside_single_quotes_is_literal(self):
+        field = "PG" + "PASSWORD"
+        value = '$(cat "$POSTGRES_PASSWORD_FILE")'
+        self.write("ops.sh", f"{field}='{value}'")
+        self.assertEqual(["ops.sh:1: literal credential value"], list(scan(self.root)))
 
     def test_does_not_read_an_external_symlink_target(self):
         directory = tempfile.TemporaryDirectory()

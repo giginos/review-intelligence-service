@@ -28,6 +28,7 @@ class DockerWorkflowTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         shutil.copy(ROOT / "Makefile", self.root)
+        shutil.copy(ROOT / "compose.yaml", self.root)
         (self.root / "ops").mkdir()
         shutil.copy(ROOT / "ops" / "compose.sh", self.root / "ops")
         docker = self.root / "docker"
@@ -37,15 +38,30 @@ class DockerWorkflowTest(unittest.TestCase):
 
     def run_make(self, target, test_exit=0):
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
-                   ARI_DOCKER_TEST_LOG=str(self.trace), ARI_DOCKER_TEST_EXIT=str(test_exit))
+                   ARI_DOCKER_TEST_LOG=str(self.trace), ARI_DOCKER_TEST_EXIT=str(test_exit),
+                   COMPOSE_FILE="unrelated.yaml", COMPOSE_ENV_FILES="unrelated.env")
+        for name in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES"):
+            env.pop(name, None)
         return subprocess.run(["make", target], cwd=self.root, env=env, capture_output=True, text=True)
+
+    def compose_prefix(self, project):
+        return [
+            "compose", "--project-name", project, "--project-directory", str(self.root.resolve()),
+            "--file", str(self.root.resolve() / "compose.yaml"), "--env-file", os.devnull,
+        ]
+
+    def test_uses_the_local_compose_file_even_with_ambient_defaults(self):
+        result = self.run_make("status")
+        self.assertEqual(0, result.returncode, result.stderr)
+        call = json.loads(self.trace.read_text())
+        self.assertEqual([*self.compose_prefix("ari-local"), "ps", "--all"], call[0])
 
     def test_run_starts_database_before_starting_service(self):
         result = self.run_make("run")
         self.assertEqual(0, result.returncode, result.stderr)
         first, second = [json.loads(line) for line in self.trace.read_text().splitlines()]
-        self.assertEqual(["up", "-d", "--wait", "--wait-timeout", "60", "postgres"], first[0][3:])
-        self.assertEqual(["run", "--build", "--no-deps", "--rm", "service", "--help"], second[0][3:])
+        self.assertEqual([*self.compose_prefix("ari-local"), "up", "-d", "--wait", "--wait-timeout", "60", "postgres"], first[0])
+        self.assertEqual([*self.compose_prefix("ari-local"), "run", "--build", "--no-deps", "--rm", "service", "--help"], second[0])
         secret = Path(first[1])
         self.assertTrue(first[2])
         self.assertEqual(0o600, stat.S_IMODE(secret.stat().st_mode))
@@ -59,9 +75,11 @@ class DockerWorkflowTest(unittest.TestCase):
         result = self.run_make("integration-test", test_exit=9)
         self.assertNotEqual(0, result.returncode)
         calls = [json.loads(line) for line in self.trace.read_text().splitlines()]
-        self.assertEqual(["up", "exec", "run", "down"], [call[0][3] for call in calls])
         project = calls[0][0][2]
         self.assertTrue(project.startswith("ari-test-"))
+        prefix = self.compose_prefix(project)
+        self.assertEqual(["up", "exec", "run", "down"], [call[0][len(prefix)] for call in calls])
+        self.assertTrue(all(call[0][:len(prefix)] == prefix for call in calls))
         self.assertTrue(all(call[0][2] == project and call[2] for call in calls))
         self.assertIn("--volumes", calls[-1][0])
         self.assertFalse(Path(calls[0][1]).exists())

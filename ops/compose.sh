@@ -1,19 +1,21 @@
 #!/bin/sh
 set -eu
 
-cd "$(dirname "$0")/.."
+CDPATH= cd "$(dirname "$0")/.."
+root=$(pwd -P)
 umask 077
 
 compose() {
+    set -- --project-name "$project" --project-directory "$root" --file "$root/compose.yaml" --env-file /dev/null "$@"
     if [ -f "$ARI_DB_PASS_FILE" ]; then
-        ARI_DB_PASS="$(cat "$ARI_DB_PASS_FILE")" docker compose --project-name "$project" "$@"
+        ARI_DB_PASS="$(cat "$ARI_DB_PASS_FILE")" docker compose "$@"
     else
-        docker compose --project-name "$project" "$@"
+        docker compose "$@"
     fi
 }
 
 local_state_directory() {
-    directory="$(pwd -P)/.ari-local"
+    directory="$root/.ari-local"
     if [ -L "$directory" ]; then
         printf '%s\n' 'Refusing to use a symlink for local Docker state.' >&2
         return 1
@@ -55,7 +57,7 @@ cleanup_test_project() {
 action=$1
 shift
 project=ari-local
-ARI_DB_PASS_FILE="$(pwd -P)/.ari-local/postgres-password"
+ARI_DB_PASS_FILE="$root/.ari-local/postgres-password"
 export ARI_DB_PASS_FILE
 
 case "$action" in
