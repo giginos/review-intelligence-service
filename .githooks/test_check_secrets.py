@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -94,6 +95,59 @@ class CheckSecretsTest(unittest.TestCase):
         self.write("fixtures/.env", "MODE=local\n")
         self.write(".aws/config", "[profile local]\n")
         self.assertEqual(3, len(list(scan(self.root))))
+
+    def test_flags_local_configuration_directory_names_on_symlinks(self):
+        (self.root / "staged-target").mkdir()
+        for name in (".aws", ".ssh"):
+            (self.root / name).symlink_to("staged-target")
+        self.assertEqual([
+            ".aws: local configuration or key file",
+            ".ssh: local configuration or key file",
+        ], list(scan(self.root)))
+
+    def test_properties_supports_whitespace_separators(self):
+        key = "spring.datasource.password"
+        self.write("application.properties", f"{key} \t fixture-value\n{key} \t ${{DB_PASSWORD}}\r{key}\ffixture-value\r\n")
+        self.write("application.yml", f"{key} \t fixture-value\n")
+        self.assertEqual([
+            "application.properties:1: literal credential value",
+            "application.properties:3: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_json_reports_multiline_values_at_the_key_line_and_single_line_once(self):
+        field = "apiToken"
+        other_field = "password"
+        reference_field = "auth_token"
+        value = "fixture-value"
+        self.write("settings.json", f"""{{
+  "{field}":
+    "{value}",
+  "{other_field}": "{value}",
+  "{reference_field}":
+    "${{AUTH_TOKEN}}"
+}}""")
+        self.assertEqual([
+            "settings.json:2: literal credential value",
+            "settings.json:4: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_json_detects_numeric_and_escaped_credential_keys(self):
+        pin_field = "password"
+        escaped_key = r"api\u005ftoken"
+        empty_field = "auth_token"
+        quoted_field = "api-key"
+        quote_only = json.dumps('""')
+        self.write("settings.json", f"""{{
+  "{pin_field}": 123456,
+  "{escaped_key}": "fixture-value",
+  "{empty_field}": null,
+  "{quoted_field}": {quote_only}
+}}""")
+        self.assertEqual([
+            "settings.json:2: literal credential value",
+            "settings.json:3: literal credential value",
+            "settings.json:5: literal credential value",
+        ], list(scan(self.root)))
 
     def test_reads_symlink_target_as_text_without_following_it(self):
         link = self.root / "settings-link"

@@ -20,7 +20,10 @@ class StagedSnapshotTest(unittest.TestCase):
         self.snapshot.mkdir()
         local_vars = subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).split()
         self.git_env = {key: value for key, value in os.environ.items() if key not in local_vars}
-        self.git("init", "--quiet")
+        self.git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1")
+        self.git("init", "--quiet", "--template=")
+        self.git("config", "core.excludesFile", os.devnull)
+        self.git("config", "core.attributesFile", os.devnull)
         self.git("config", "core.autocrlf", "false")
 
     def git(self, *args):
@@ -39,6 +42,25 @@ class StagedSnapshotTest(unittest.TestCase):
         materialize(self.repo, self.snapshot, env=self.git_env)
         self.assertEqual(b"staged\n", (self.snapshot / "filtered.txt").read_bytes())
         self.assertEqual(0o755, (self.snapshot / script.name).stat().st_mode & 0o777)
+
+    def test_materializes_original_blob_when_a_local_replacement_exists(self):
+        item = self.repo / "example.txt"
+        item.write_text("original\n")
+        self.git("add", item.name)
+        original = self.git("rev-parse", ":example.txt").decode().strip()
+        item.write_text("alternate\n")
+        alternate = self.git("hash-object", "-w", item.name).decode().strip()
+        self.git("replace", original, alternate)
+        materialize(self.repo, self.snapshot, env=self.git_env)
+        self.assertEqual("original\n", (self.snapshot / item.name).read_text())
+
+    def test_excludes_intent_to_add_paths(self):
+        (self.repo / "tracked").touch()
+        self.git("add", "tracked")
+        (self.repo / "new").touch()
+        self.git("add", "-N", "new")
+        materialize(self.repo, self.snapshot, env=self.git_env)
+        self.assertEqual(["tracked"], sorted(path.name for path in self.snapshot.iterdir()))
 
     def test_preserves_links_to_staged_targets(self):
         (self.repo / "target").touch()
@@ -71,12 +93,84 @@ class StagedSnapshotTest(unittest.TestCase):
                     verify_links(self.snapshot)
                 link.unlink()
 
+    def test_rejects_a_trailing_slash_on_a_regular_file_target(self):
+        (self.snapshot / "target").touch()
+        (self.snapshot / "link").symlink_to("target/")
+        with self.assertRaises(ValueError):
+            verify_links(self.snapshot)
+
+    def test_required_suite_must_pass_a_test_even_when_another_suite_passes(self):
+        (self.repo / "test_pass.py").write_text("""
+import unittest
+class Passed(unittest.TestCase):
+    def test_ok(self):
+        self.assertTrue(True)
+""")
+        (self.repo / "test_skip.py").write_text("""
+import unittest
+class Skipped(unittest.TestCase):
+    @unittest.skip("fixture")
+    def test_unused(self):
+        pass
+    @unittest.expectedFailure
+    def test_expected_failure(self):
+        self.fail("fixture")
+""")
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("run_tests.py")), str(self.repo),
+             "test_pass.py", "test_skip.py"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(1, result.returncode)
+        self.assertIn("No passing tests", result.stderr)
+
+    def test_hook_anchors_maven_to_the_snapshot_and_ignores_shell_defaults(self):
+        hooks = self.repo / ".githooks"
+        hooks.mkdir()
+        for filename in ("pre-commit", "staged_snapshot.py", "check_secrets.py", "run_tests.py"):
+            shutil.copyfile(Path(__file__).with_name(filename), hooks / filename)
+        for test_file in ("test_check_secrets.py", "test_staged_snapshot.py"):
+            (hooks / test_file).write_text("""
+import unittest
+class Fixture(unittest.TestCase):
+    def test_passing(self):
+        self.assertTrue(True)
+""")
+        (self.repo / "pom.xml").touch()
+        self.git("add", ".")
+
+        tmpdir = self.repo / "nested temp"
+        tmpdir.mkdir()
+        (self.repo / ".mvn").mkdir()
+        toolchain = self.repo / "toolchain"
+        toolchain.mkdir()
+        maven = toolchain / "mvn"
+        maven.write_text("""#!/bin/sh
+set -eu
+test "$MAVEN_BASEDIR" = "$(pwd -P)"
+test "$MAVEN_SKIP_RC" = 1
+test -z "$MAVEN_ARGS"
+test ! -e .mvn
+test "$1" = --file
+test "$2" = "$MAVEN_BASEDIR/pom.xml"
+test "$3" = clean
+test "$4" = verify
+""")
+        maven.chmod(0o755)
+        result = subprocess.run(
+            ["sh", ".githooks/pre-commit"], cwd=self.repo, capture_output=True, text=True,
+            env=dict(self.git_env, TMPDIR=tmpdir.name, MAVEN_BASEDIR=str(self.repo), MAVEN_ARGS="--version",
+                     PATH=str(toolchain) + os.pathsep + os.environ["PATH"]),
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
+
     def test_hook_scans_and_removes_snapshot_with_relative_tmpdir(self):
         hooks = self.repo / ".githooks"
         hooks.mkdir()
         for filename in ("pre-commit", "staged_snapshot.py", "check_secrets.py"):
             shutil.copyfile(Path(__file__).with_name(filename), hooks / filename)
-        (self.repo / ".env.example").write_text("API_TOKEN=" + "fixture-value\n")
+        (self.repo / ".env.example").write_text("API_TOKEN" + "=fixture-value\n")
         tmpdir = self.repo / "relative tmp"
         tmpdir.mkdir()
         self.git("add", ".")

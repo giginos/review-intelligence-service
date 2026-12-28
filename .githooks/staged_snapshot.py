@@ -5,16 +5,17 @@ import sys
 
 
 def materialize(repo, snapshot, env=None):
-    git = ["git", "-C", str(repo)]
-    index = subprocess.check_output([*git, "ls-files", "--stage", "-z"], env=env)
+    git = ["git", "--no-replace-objects", "-C", str(repo)]
+    tree = subprocess.check_output([*git, "write-tree"], env=env).strip().decode("ascii")
+    entries = subprocess.check_output([*git, "ls-tree", "-r", "-z", tree], env=env)
     links = []
-    for entry in index.split(b"\0"):
+    for entry in entries.split(b"\0"):
         if not entry:
             continue
         metadata, name = entry.split(b"\t", 1)
-        mode, oid, stage = metadata.decode("ascii").split()
-        if stage != "0" or mode not in {"100644", "100755", "120000"}:
-            raise ValueError("The Git index contains an unmerged entry or unsupported file type.")
+        mode, kind, oid = metadata.decode("ascii").split()
+        if kind != "blob" or mode not in {"100644", "100755", "120000"}:
+            raise ValueError("The staged tree contains an unsupported file type.")
 
         path = snapshot / os.fsdecode(name)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -43,6 +44,8 @@ def verify_links(snapshot):
                 for part in target.parts:
                     resolved = (resolved / part).resolve(strict=True)
                     resolved.relative_to(snapshot)
+                # Path normalizes trailing separators. The kernel checks the stored target as-is.
+                path.stat()
             except (OSError, RuntimeError, ValueError):
                 raise ValueError(
                     "A staged symlink is absolute, leaves the snapshot, is dangling or forms a cycle."

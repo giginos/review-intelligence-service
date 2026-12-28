@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,13 @@ PATTERNS = {
 KEY = r"[\w.-]*(?:password|passwd|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token)[\w.-]*"
 ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+)?['"]?{KEY}['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
+PROPERTIES_ASSIGNMENT = re.compile(
+    rf"^[ \t\f]*{KEY}(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)(.*)$", re.IGNORECASE
+)
+JSON_STRING = r'"(?:\\[^\r\n]|[^"\\\x00-\x1f])*"'
+JSON_SCALAR = r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null"
+JSON_PAIR = re.compile(rf"({JSON_STRING})\s*:\s*({JSON_STRING}|(?:{JSON_SCALAR})(?=\s*[,}}]))|{JSON_STRING}")
+CREDENTIAL_KEY = re.compile(KEY, re.IGNORECASE)
 XML_ASSIGNMENT = re.compile(r"<(password|privateKey|passphrase|accessToken|apiToken|apiKey)>\s*([^<]*)</\1>", re.IGNORECASE)
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
@@ -41,6 +49,32 @@ def is_literal(value):
     return bool(value) and ENV_REFERENCE.fullmatch(value) is None
 
 
+def with_line_numbers(contents, matches):
+    number = 1
+    previous = 0
+    for match in matches:
+        number += contents.count("\n", previous, match.start())
+        previous = match.start()
+        yield number, match
+
+
+def json_literals(contents):
+    for number, match in with_line_numbers(contents, JSON_PAIR.finditer(contents)):
+        if match[1] is None:
+            continue
+        try:
+            key, value = (json.loads(field) for field in match.groups())
+        except json.JSONDecodeError:
+            key, value = match[1][1:-1], match[2][1:-1]
+        if not CREDENTIAL_KEY.fullmatch(key) or value is None:
+            continue
+        if isinstance(value, str):
+            value = value.strip()
+            if not value or ENV_REFERENCE.fullmatch(value):
+                continue
+        yield number
+
+
 def scan(root):
     if not root.is_dir():
         raise ValueError("The staged snapshot directory is missing.")
@@ -50,34 +84,43 @@ def scan(root):
         if any(pattern.search(name) for pattern in PATTERNS.values()):
             yield "A staged filename contains a credential pattern"
             continue
-        if LOCAL_DIRECTORIES.intersection(relative.parts[:-1]) or LOCAL_FILES.fullmatch(path.name):
-            if not path.is_dir() or path.is_symlink():
+        symlink = path.is_symlink()
+        local_parts = relative.parts if symlink else relative.parts[:-1]
+        if any(part.casefold() in LOCAL_DIRECTORIES for part in local_parts) or LOCAL_FILES.fullmatch(path.name):
+            if symlink or not path.is_dir():
                 yield f"{name}: local configuration or key file"
             continue
-        if path.is_symlink():
+        if symlink:
             contents = os.readlink(path)
         elif path.is_file():
             contents = path.read_bytes().decode("utf-8", errors="ignore")
         else:
             continue
-        for number, line in enumerate(contents.splitlines(), start=1):
+        contents = contents.replace("\r\n", "\n").replace("\r", "\n")
+        suffix = path.suffix.lower()
+        for number, line in enumerate(contents.split("\n"), start=1):
             for label, pattern in PATTERNS.items():
                 if pattern.search(line):
                     yield f"{name}:{number}: {label}"
-            assignment = ASSIGNMENT.fullmatch(line)
+            if suffix == ".properties":
+                assignment = PROPERTIES_ASSIGNMENT.fullmatch(line)
+            elif suffix != ".json":
+                assignment = ASSIGNMENT.fullmatch(line)
+            else:
+                assignment = None
             if assignment:
-                value = yaml_value(assignment[1]) if path.suffix.lower() in {".yaml", ".yml"} else assignment[1]
+                value = yaml_value(assignment[1]) if suffix in {".yaml", ".yml"} else assignment[1]
                 if is_literal(value):
                     yield f"{name}:{number}: literal credential value"
                     continue
-            if any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line)):
+            if suffix != ".json" and any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line)):
                 yield f"{name}:{number}: literal credential value"
 
-        number = 1
-        previous = 0
-        for match in XML_ASSIGNMENT.finditer(contents):
-            number += contents.count("\n", previous, match.start())
-            previous = match.start()
+        if suffix == ".json":
+            for number in json_literals(contents):
+                yield f"{name}:{number}: literal credential value"
+
+        for number, match in with_line_numbers(contents, XML_ASSIGNMENT.finditer(contents)):
             if is_literal(match[2]):
                 yield f"{name}:{number}: literal credential value"
 
