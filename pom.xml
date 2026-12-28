@@ -20,6 +20,7 @@
         <maven.build.timestamp.format>yyyyMMddHHmmssSSS</maven.build.timestamp.format>
         <unit.coverage.file>${project.build.directory}/jacoco-unit-${maven.build.timestamp}.exec</unit.coverage.file>
         <unit.reports.directory>${project.build.directory}/surefire-${maven.build.timestamp}</unit.reports.directory>
+        <integration.reports.directory>${project.build.directory}/failsafe-${maven.build.timestamp}</integration.reports.directory>
     </properties>
 
     <dependencies>
@@ -83,6 +84,24 @@
                 <configuration>
                     <includeTools>false</includeTools>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>verify-test-evidence</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>test-run</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>de.aikanet.reviews.BuildVerification</mainClass>
+                            <skip>false</skip>
+                            <systemPropertyVariables>
+                                <ari.unit.coverage.file>${unit.coverage.file}</ari.unit.coverage.file>
+                                <ari.unit.reports.directory>${unit.reports.directory}</ari.unit.reports.directory>
+                                <ari.integration.reports.directory>${integration.reports.directory}</ari.integration.reports.directory>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -118,10 +137,9 @@
                     <failIfNoTests>true</failIfNoTests>
                     <skip>false</skip>
                     <skipITs>false</skipITs>
+                    <reportsDirectory>${integration.reports.directory}</reportsDirectory>
                     <systemPropertyVariables>
                         <ari.application.jar>${project.build.directory}/${project.build.finalName}.jar</ari.application.jar>
-                        <ari.unit.coverage.file>${unit.coverage.file}</ari.unit.coverage.file>
-                        <ari.unit.reports.directory>${unit.reports.directory}</ari.unit.reports.directory>
                     </systemPropertyVariables>
                 </configuration>
                 <executions>
@@ -167,6 +185,7 @@
                         </goals>
                         <configuration>
                             <dataFile>${unit.coverage.file}</dataFile>
+                            <haltOnFailure>true</haltOnFailure>
                             <rules>
                                 <rule>
                                     <element>BUNDLE</element>
