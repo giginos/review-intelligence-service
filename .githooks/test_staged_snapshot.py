@@ -1,4 +1,5 @@
 import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -6,7 +7,10 @@ import sys
 import tempfile
 import unittest
 
-from staged_snapshot import materialize, verify_links
+HOOK = Path(__file__).with_name("pre-commit")
+BOOTSTRAP = runpy.run_path(str(HOOK))
+materialize = BOOTSTRAP["materialize"]
+verify_links = BOOTSTRAP["verify_links"]
 
 
 class StagedSnapshotTest(unittest.TestCase):
@@ -127,7 +131,7 @@ class Skipped(unittest.TestCase):
     def test_hook_anchors_maven_to_the_snapshot_and_ignores_shell_defaults(self):
         hooks = self.repo / ".githooks"
         hooks.mkdir()
-        for filename in ("pre-commit", "staged_snapshot.py", "check_secrets.py", "run_tests.py"):
+        for filename in ("pre-commit", "check_secrets.py", "run_tests.py", "verify"):
             shutil.copyfile(Path(__file__).with_name(filename), hooks / filename)
         for test_file in ("test_check_secrets.py", "test_staged_snapshot.py"):
             (hooks / test_file).write_text("""
@@ -150,36 +154,74 @@ set -eu
 test "$MAVEN_BASEDIR" = "$(pwd -P)"
 test "$MAVEN_SKIP_RC" = 1
 test -z "$MAVEN_ARGS"
+test -z "${MAVEN_OPTS:-}${MAVEN_DEBUG_OPTS:-}${JAVA_TOOL_OPTIONS:-}${JDK_JAVA_OPTIONS:-}${_JAVA_OPTIONS:-}"
 test ! -e .mvn
+if git rev-parse --show-toplevel >/dev/null 2>&1; then
+    printf '%s\\n' 'Maven found the checkout Git root.' >&2
+    exit 1
+fi
 test "$1" = --file
 test "$2" = "$MAVEN_BASEDIR/pom.xml"
 test "$3" = clean
 test "$4" = verify
 """)
         maven.chmod(0o755)
+        for name in (tmpdir.name, "nested:temp"):
+            with self.subTest(tmpdir=name):
+                (self.repo / name).mkdir(exist_ok=True)
+                result = subprocess.run(
+                    ["sh", ".githooks/pre-commit"], cwd=self.repo, capture_output=True, text=True,
+                    env=dict(self.git_env, TMPDIR=name, MAVEN_BASEDIR=str(self.repo), MAVEN_ARGS="--version",
+                             MAVEN_OPTS="-version", MAVEN_DEBUG_OPTS="-version", JAVA_TOOL_OPTIONS="-version",
+                             JDK_JAVA_OPTIONS="-version", _JAVA_OPTIONS="-version",
+                             PATH=str(toolchain) + os.pathsep + os.environ["PATH"]),
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual([], list((self.repo / name).glob("ari-pre-commit.*")))
+
+    def test_installed_hook_rejects_an_index_change_during_verification(self):
+        hooks = self.repo / ".githooks"
+        hooks.mkdir()
+        (hooks / "check_secrets.py").touch()
+        (hooks / "run_tests.py").touch()
+        (hooks / "verify").write_text("""
+git -C "$ARI_TEST_FIXTURE_REPO" add second
+""")
+        (self.repo / "first").touch()
+        self.git("add", ".")
+        (self.repo / "second").touch()
+        installed_hook = self.repo.parent / "installed-pre-commit"
+        shutil.copyfile(HOOK, installed_hook)
         result = subprocess.run(
-            ["sh", ".githooks/pre-commit"], cwd=self.repo, capture_output=True, text=True,
-            env=dict(self.git_env, TMPDIR=tmpdir.name, MAVEN_BASEDIR=str(self.repo), MAVEN_ARGS="--version",
-                     PATH=str(toolchain) + os.pathsep + os.environ["PATH"]),
+            ["sh", str(installed_hook)], cwd=self.repo, capture_output=True, text=True,
+            env=dict(self.git_env, ARI_TEST_FIXTURE_REPO=str(self.repo)),
         )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
+        self.assertIn(b"second", self.git("ls-files", "-z").split(b"\0"))
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("The Git index changed during verification", result.stderr)
 
     def test_hook_scans_and_removes_snapshot_with_relative_tmpdir(self):
         hooks = self.repo / ".githooks"
         hooks.mkdir()
-        for filename in ("pre-commit", "staged_snapshot.py", "check_secrets.py"):
+        for filename in ("pre-commit", "check_secrets.py"):
             shutil.copyfile(Path(__file__).with_name(filename), hooks / filename)
         (self.repo / ".env.example").write_text("API_TOKEN" + "=fixture-value\n")
         tmpdir = self.repo / "relative tmp"
         tmpdir.mkdir()
         self.git("add", ".")
+        # A checkout-only helper must neither run nor be needed by the bootstrap.
+        (hooks / "staged_snapshot.py").write_text('raise SystemExit("unstaged helper ran")\n')
+        installed_hook = self.repo.parent / "installed-pre-commit"
+        shutil.copyfile(HOOK, installed_hook)
+        (hooks / "pre-commit").write_text('printf "unstaged hook ran\\n" >&2\nexit 1\n')
         result = subprocess.run(
-            ["sh", ".githooks/pre-commit"], cwd=self.repo, capture_output=True, text=True,
+            ["sh", str(installed_hook)], cwd=self.repo, capture_output=True, text=True,
             env=dict(self.git_env, TMPDIR=tmpdir.name),
         )
         self.assertEqual(1, result.returncode)
         self.assertIn(".env.example:1: literal credential value", result.stderr)
+        self.assertNotIn("unstaged helper ran", result.stderr)
+        self.assertNotIn("unstaged hook ran", result.stderr)
         self.assertNotIn("fixture-value", result.stderr)
         self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
 

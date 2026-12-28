@@ -25,3 +25,10 @@ replay_pid*
 
 # Maven build output
 /target/
+
+# Local Maven and PostgreSQL credentials
+.m2/
+settings-security.xml
+settings-security4.xml
+.pgpass
+pgpass.conf

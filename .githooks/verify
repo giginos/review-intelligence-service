@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+root=$(pwd -P)
+unset MAVEN_CONFIG MAVEN_OPTS MAVEN_DEBUG_OPTS MAVEN_DEBUG_SCRIPT
+unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS
+MAVEN_SKIP_RC=1 MAVEN_ARGS= MAVEN_BASEDIR="$root" exec mvn --file "$root/pom.xml" clean verify

@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check_secrets import scan
+from check_secrets import property_lines, scan
 
 
 class CheckSecretsTest(unittest.TestCase):
@@ -149,9 +149,83 @@ class CheckSecretsTest(unittest.TestCase):
             "settings.json:5: literal credential value",
         ], list(scan(self.root)))
 
-    def test_reads_symlink_target_as_text_without_following_it(self):
-        link = self.root / "settings-link"
-        os.symlink("/outside/example", link)
+    def test_rejects_maven_and_postgres_local_credential_paths(self):
+        for name in (".m2/settings.xml", "maven/settings-security.xml", ".pgpass", "db/pgpass.conf"):
+            self.write(name, "")
+        self.write(".mvn/public-settings.xml", "<settings/>")
+        (self.root / "db" / ".M2").symlink_to("../.mvn")
+        self.assertEqual([
+            ".m2/settings.xml: local configuration or key file",
+            ".pgpass: local configuration or key file",
+            "db/.M2: local configuration or key file",
+            "db/pgpass.conf: local configuration or key file",
+            "maven/settings-security.xml: local configuration or key file",
+        ], list(scan(self.root)))
+
+    def test_properties_joins_continuations_and_decodes_keys_and_values(self):
+        slash = chr(92)
+        key = "spring.datasource.pass"
+        self.write("application.properties", "\r\n".join([
+            "# Fixture comment " + slash,
+            key + slash,
+            "    word=synthetic-fixture",
+            key + slash + "u0077ord \t " + slash + "u0024{DB_" + slash,
+            "    PASSWORD}",
+            key + slash + "word = " + slash + '"quoted literal' + slash + '"',
+            key + "word = " + slash + "u0061",
+        ]))
+        self.assertEqual([
+            "application.properties:2: literal credential value",
+            "application.properties:6: literal credential value",
+            "application.properties:7: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_properties_even_backslashes_do_not_continue_and_comments_are_literal_when_continued(self):
+        slash = chr(92)
+        key = "db.pass" + "word"
+        self.write("application.properties", "\n".join([
+            "other=" + slash * 2,
+            key + " = " + slash,
+            "    #literal-fixture",
+            key + " = " + slash * 2,
+        ]))
+        self.assertEqual([
+            "application.properties:2: literal credential value",
+            "application.properties:4: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_properties_preserves_escaped_whitespace_in_credential_values(self):
+        field = "db.pass" + "word"
+        self.write("application.properties", field + "=" + chr(92) + "u0020")
+        self.assertEqual(["application.properties:1: literal credential value"], list(scan(self.root)))
+
+    def test_properties_ignores_blank_or_comment_lines_without_a_pending_field(self):
+        slash = chr(92)
+        lines = [slash, "# comment", slash, "! comment", slash, "", "field=value"]
+        self.assertEqual([(7, "field=value")], list(property_lines(lines)))
+
+    def test_properties_preserves_non_utf8_credential_bytes(self):
+        field = b"db.pass" + b"word"
+        (self.root / "application.properties").write_bytes(field + b"=" + bytes([0xE9]))
+        self.assertEqual(["application.properties:1: literal credential value"], list(scan(self.root)))
+
+    def test_properties_reports_malformed_unicode_without_echoing_content(self):
+        key = "db.pass" + "word"
+        self.write("application.properties", key + " = " + chr(92) + "u12zz" + "\n")
+        self.assertEqual(["application.properties:1: malformed Java properties escape"], list(scan(self.root)))
+
+    def test_checks_a_safe_file_alias_using_its_configuration_format(self):
+        field = "db.pass" + "word"
+        self.write("shared-config", field + "=" + chr(92) + "\n    fixture-value\n")
+        (self.root / "application.properties").symlink_to("shared-config")
+        self.assertIn("application.properties:1: literal credential value", list(scan(self.root)))
+
+    def test_does_not_read_an_external_symlink_target(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        external = Path(directory.name) / "external"
+        external.write_text("db.pass" + "word=fixture-value")
+        (self.root / "application.properties").symlink_to(external)
         self.assertEqual([], list(scan(self.root)))
 
 
