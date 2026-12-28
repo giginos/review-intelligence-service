@@ -1,0 +1,77 @@
+# Functional constraints
+
+These contracts derive from [the product brief, sections 5–8](../../PRODUCT_BRIEF.md#6-processing-pipeline). Specific formats and operational defaults in the [delivery plan](../delivery-plan.md) are proposals.
+
+## FC-001 Market and source configuration
+
+Keep market context, company/source mappings and comparator rationale explicit. Track merchant, product, app and location review types. Optional fields and mapping cardinalities require decisions when used.
+
+## FC-002 Import and normalization
+
+Import permitted JSON or CSV independently from analysis. Normalize identities, dates, language, review type and text. Minimize personal data before persistence and model input. Preserve permitted provenance through deduplication. Imports are idempotent. Repeating an equivalent import reuses the committed snapshot without creating duplicate review identities or changing stored evidence. Failed or partial attempts must not expose an incomplete snapshot. Provider integration is later work.
+
+The [P2 synthetic JSON import contract](import-json-v1.md) specifies the proposed first input profile.
+
+## FC-003 Snapshots and run inputs
+
+Persist dataset snapshots locally, record inputs and run configuration, and allow a new run to use an existing snapshot without fetching again. Use [FC-010](#fc-010-analysis-pre-check) to determine analysis eligibility.
+
+## FC-004 Structured need extraction
+
+Extract structured needs from the eligible snapshot, validate the contract and evidence references, version processing inputs and surface failures.
+
+## FC-005 Evidence grouping and comparison
+
+Group related evidence with a justified method and calculate frequencies deterministically. Compare eligible, comparable strata only. Require a verified offering reference to present an unmet need as established. Label unverified gaps as hypotheses and display the scope of the analyzed sample. Enforces BR-004–005, BR-012, BR-020–021.
+
+## FC-006 Opportunity hypotheses and outcomes
+
+Derive hypotheses linked to concrete evidence. Display the company or market, rationale, uncertainty, affected KPI and proposed validation action. Show valid empty outcomes distinctly from blocked, failed or incomplete runs. Enforces BR-001–007 and BR-022.
+
+## FC-007 Stored results and artifact reuse
+
+Persist and display previous runs, evidence, coverage, limitations and costs. Read stored results without network-triggered refreshes, model calls, remote assets or external link previews. Reuse artifacts only when versions, inputs and rights permit.
+
+## FC-008 Economic simulation
+
+Simulate economic impact deterministically using explicit user assumptions. Display those assumptions and the calculation alongside the output.
+
+## FC-009 Evidence updates and invalidation
+
+Handle review edits, removals and rights changes. Invalidate affected snapshots, artifact caches and results. Persist a provider cursor only in sync with successfully committed import progress, where cursors are available.
+
+## FC-010 Analysis pre-check
+
+1. Select the snapshot and requested analysis mode. Count unique reviews in scope after normalization, deduplication and exclusion of star-only, empty, unusable and unassignable records.
+2. Read the run's configured minimum or use the default from [BR-008](../business-rules/br-008-review-volume-threshold.md). Record the effective minimum with the run. The volume check passes when the eligible count meets or exceeds it. Calculate the shortfall as the greater of zero and the minimum minus the eligible count.
+3. Check attribution and, for comparative mode, the approved rules for comparable evidence and per-company coverage. A comparative failure does not qualify the same input for standalone analysis. A standalone request requires its own passing check.
+4. Report the mode, raw count, exclusions by reason, eligible count, effective minimum, shortfall, source/company/type and age distributions, and explicit rejection reasons. Block the requested analysis mode before any local or external model invocation or embedding computation if any required check fails.
+
+| Acceptance example | Expected result |
+|---|---|
+| Default policy with 499 eligible target reviews | Volume check fails, shortfall is 1, and no AI work runs. |
+| Default policy with 500 eligible target reviews | Volume check passes with zero shortfall. Any failed attribution or comparison check still blocks the requested mode. |
+| A run with a configured minimum of 600 and 599 eligible reviews | Run records 600 as its effective minimum, fails the volume check and reports a shortfall of 1. |
+| A comparative run meets the overall volume threshold but a comparator does not meet its approved minimum | Comparative analysis is blocked with an explicit reason. A separately requested standalone analysis follows its own pre-check. |
+
+## FC-011 Finding evidence annotations
+
+**Proposed** · Enforces BR-023–025. Derive and display the unique count of supporting reviews and label isolated signals under BR-023. Display material contradictory reviews separately from supporting reviews with valid evidence references and include the disagreement in the finding's uncertainty. Display the concentration dimension, distribution and warning threshold used for a source, time-window or review-type warning. Verify these outcomes with [AC-11–13](../delivery-plan.md#proposed-acceptance-criteria-for-candidate-rules).
+
+## FC-012 Economic scenario sensitivity
+
+**Proposed** · Enforces BR-026 and extends [FC-008](#fc-008-economic-simulation). Recompute the same deterministic scenario for user-supplied input ranges and display the resulting changes with the associated assumptions. Apply the approved sensitivity method before ranking drivers. Show ties or interactions where the method supports them. Verify against [AC-14](../delivery-plan.md#proposed-acceptance-criteria-for-candidate-rules).
+
+## FC-013 Database schema migrations
+
+Create and evolve PostgreSQL tables, indexes and constraints through version-controlled migrations integrated with Spring Boot, starting with the first persisted schema in P2. Use the same migrations for local and integration-test databases. Apply pending migrations in order and validate the recorded history before allowing database-backed operations. Keep applied migrations immutable and deliver fixes as new migrations. Use a schema-migration database role and a separate application role with no schema modification privileges. Schema setup and upgrades must preserve existing data unless the user approves an explicitly destructive migration.
+
+The [dependency proposal](../non-functional-constraints/dependencies.md#proposed-version-set) recommends Flyway and versioned, schema-only SQL for P2. SQL DDL belongs in migration resources. Application reads and writes, including test fixtures, use Spring Data. Avoid `schema.sql` initialization and ORM-generated schema changes. [Spring Boot database initialization](https://docs.spring.io/spring-boot/how-to/data-initialization.html#howto.data-initialization.migration-tool)
+
+For the first migration, propose storage for review identities and permitted content, dataset snapshots and import outcomes, and snapshot membership. Enforce uniqueness of the source record key, equivalent snapshot key, and snapshot/review pair in PostgreSQL. Use the same migration resources for integration tests. Keep migration credentials out of normal import and analysis configuration. A database command with a failed migration, invalid migration history, or a schema below its required version must fail before mutating application data.
+
+Verify initial migration, repeated startup and schema history validation under [AC-15](../delivery-plan.md#database-migration-acceptance). Test an upgrade from the previous schema version with representative existing data whenever a subsequent migration is added.
+
+## Architecture notes
+
+Model inference operates only on the accepted evidence set for the selected run. The composition is a local modular monolith with acquisition, persistence, analysis and presentation boundaries. Application persistence uses Spring Data under [ENG-004](../non-functional-constraints/engineering-quality.md). Keep Spring-managed transactions at application operation boundaries and enforce identity uniqueness in the database. Capture migrations, schema versions and any model integration decisions before adoption.
