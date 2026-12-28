@@ -3,6 +3,7 @@
 exec python3 -I -B "$0" "$@"
 ":"""
 # The shell starts isolated Python in this same installed file before staged code runs.
+from contextlib import suppress
 import os
 from pathlib import Path
 import signal
@@ -68,6 +69,27 @@ def verify_links(snapshot):
                 ) from None
 
 
+def run_step(command, snapshot, env):
+    with subprocess.Popen(command, cwd=snapshot, env=env, start_new_session=True) as process:
+        try:
+            returncode = process.wait()
+        except SystemExit:
+            # Let the verification runner finish its cleanup inside the snapshot.
+            for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+                signal.signal(signum, signal.SIG_IGN)
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=45)
+            except subprocess.TimeoutExpired:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            raise
+    if returncode:
+        raise subprocess.CalledProcessError(returncode, command)
+
+
 def verify_commit(repo, snapshot):
     tree = materialize(repo, snapshot)
     verify_links(snapshot)
@@ -87,7 +109,7 @@ def verify_commit(repo, snapshot):
         [*python, ".githooks/run_tests.py", ".githooks", "test_check_secrets.py", "test_staged_snapshot.py"],
         ["/bin/sh", ".githooks/verify"],
     ):
-        subprocess.run(command, cwd=snapshot, env=env, check=True)
+        run_step(command, snapshot, env)
     if commit_tree(repo) != tree:
         raise ValueError("The Git index changed during verification. Retry with the intended staged files.")
 

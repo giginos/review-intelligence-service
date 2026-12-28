@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HOOK = Path(__file__).with_name("pre-commit")
@@ -224,6 +225,38 @@ git -C "$ARI_TEST_FIXTURE_REPO" add second
         self.assertNotIn("unstaged hook ran", result.stderr)
         self.assertNotIn("fixture-value", result.stderr)
         self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
+
+    def test_installed_hook_waits_for_build_cleanup_when_terminated(self):
+        hooks = self.repo / ".githooks"
+        hooks.mkdir()
+        (hooks / "check_secrets.py").touch()
+        (hooks / "run_tests.py").touch()
+        (hooks / "verify").write_text("""
+trap 'test -d "$PWD" && touch "$ARI_TEST_CLEANED"; exit 143' TERM
+printf '%s\\n' "$PWD" > "$ARI_TEST_STARTED"
+while true; do sleep 0.1; done
+""")
+        self.git("add", ".")
+        installed_hook = self.repo.parent / "installed-pre-commit"
+        shutil.copyfile(HOOK, installed_hook)
+        started = self.repo.parent / "started"
+        cleaned = self.repo.parent / "cleaned"
+        env = dict(self.git_env, ARI_TEST_STARTED=str(started), ARI_TEST_CLEANED=str(cleaned))
+        with subprocess.Popen(["sh", str(installed_hook)], cwd=self.repo, env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            try:
+                deadline = time.monotonic() + 10
+                while not started.exists() and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(started.exists(), "The fixture build did not start.")
+                snapshot = Path(started.read_text().strip())
+                process.terminate()
+                self.assertEqual(143, process.wait(timeout=10))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        self.assertTrue(cleaned.exists(), "The fixture build did not finish its cleanup.")
+        self.assertFalse(snapshot.exists())
 
     def test_runner_rejects_an_empty_scanner_test_suite(self):
         (self.repo / "test_empty.py").touch()
