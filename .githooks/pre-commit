@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def commit_tree(repo, env=None):
@@ -69,6 +70,26 @@ def verify_links(snapshot):
                 ) from None
 
 
+def stop_verification_group(process):
+    deadline = time.monotonic() + 45
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    while True:
+        # Reap the leader independently. Cleanup workers may still use the snapshot.
+        process.poll()
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            break
+        time.sleep(min(0.05, remaining))
+    process.wait()
+
+
 def run_step(command, snapshot, env):
     with subprocess.Popen(command, cwd=snapshot, env=env, start_new_session=True) as process:
         try:
@@ -77,14 +98,7 @@ def run_step(command, snapshot, env):
             # Let the verification runner finish its cleanup inside the snapshot.
             for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
                 signal.signal(signum, signal.SIG_IGN)
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=45)
-            except subprocess.TimeoutExpired:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+            stop_verification_group(process)
             raise
     if returncode:
         raise subprocess.CalledProcessError(returncode, command)

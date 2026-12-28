@@ -227,15 +227,48 @@ git -C "$ARI_TEST_FIXTURE_REPO" add second
         self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
 
     def test_installed_hook_waits_for_build_cleanup_when_terminated(self):
+        self.assert_hook_waits_for_cleanup("""
+trap 'test -d "$PWD" && touch "$ARI_TEST_CLEANED"; exit 143' TERM
+printf '%s\\n' "$PWD" > "$ARI_TEST_STARTED"
+attempt=0
+while [ "$attempt" -lt 100 ]; do
+    sleep 0.1
+    attempt=$((attempt + 1))
+done
+""")
+
+    def test_installed_hook_keeps_snapshot_for_worker_after_verifier_exits(self):
+        self.assert_hook_waits_for_cleanup("""
+leader=$$
+trap 'exit 143' TERM
+(
+    cleanup() {
+        attempt=0
+        while kill -0 "$leader" 2>/dev/null && [ "$attempt" -lt 100 ]; do
+            sleep 0.05
+            attempt=$((attempt + 1))
+        done
+        sleep 0.2
+        test -d "$PWD" && touch "$ARI_TEST_CLEANED"
+        exit 143
+    }
+    trap cleanup TERM
+    printf '%s\\n' "$PWD" > "$ARI_TEST_STARTED"
+    attempt=0
+    while [ "$attempt" -lt 100 ]; do
+        sleep 0.1
+        attempt=$((attempt + 1))
+    done
+) &
+wait
+""")
+
+    def assert_hook_waits_for_cleanup(self, script):
         hooks = self.repo / ".githooks"
         hooks.mkdir()
         (hooks / "check_secrets.py").touch()
         (hooks / "run_tests.py").touch()
-        (hooks / "verify").write_text("""
-trap 'test -d "$PWD" && touch "$ARI_TEST_CLEANED"; exit 143' TERM
-printf '%s\\n' "$PWD" > "$ARI_TEST_STARTED"
-while true; do sleep 0.1; done
-""")
+        (hooks / "verify").write_text(script)
         self.git("add", ".")
         installed_hook = self.repo.parent / "installed-pre-commit"
         shutil.copyfile(HOOK, installed_hook)
@@ -257,6 +290,75 @@ while true; do sleep 0.1; done
                     process.kill()
         self.assertTrue(cleaned.exists(), "The fixture build did not finish its cleanup.")
         self.assertFalse(snapshot.exists())
+
+    def stage_reviewed_hook(self):
+        source = self.repo / ".githooks"
+        source.mkdir()
+        hook = source / "pre-commit"
+        shutil.copyfile(HOOK, hook)
+        hook.chmod(0o755)
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                 "commit", "--quiet", "-m", "Stage reviewed hook")
+        return hook
+
+    def run_installer(self):
+        readme = HOOK.parents[1] / "README.md"
+        local_checks = readme.read_text().split("## Local commit checks", 1)[1]
+        installer = local_checks.split("```sh\n", 1)[1].split("```", 1)[0]
+        return subprocess.run(["sh", "-c", installer], cwd=self.repo, env=self.git_env,
+                              capture_output=True, text=True, timeout=10)
+
+    def test_installer_preserves_active_hooks_in_effective_directory(self):
+        self.stage_reviewed_hook()
+        active = self.repo / "configured hooks"
+        active.mkdir()
+        pre_push = active / "pre-push"
+        pre_push.write_text("#!/bin/sh\nexit 0\n")
+        pre_push.chmod(0o755)
+        self.git("config", "core.hooksPath", active.name)
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("would disable the existing hook", result.stderr)
+        self.assertIn("pre-push", result.stderr)
+        self.assertEqual(active.name, self.git("config", "--get", "core.hooksPath").decode().strip())
+        self.assertTrue(pre_push.is_file())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+
+    def test_installer_uses_reviewed_bytes_and_preserves_hooks_already_in_ari_directory(self):
+        source = self.stage_reviewed_hook()
+        expected = source.read_bytes()
+        destination = self.repo / ".git" / "ari-hooks"
+        template = self.repo / ".git" / "hooks" / "pre-push.sample"
+        template.parent.mkdir(exist_ok=True)
+        template.touch()
+        template.chmod(0o755)
+        source.write_text("unstaged fixture")
+
+        result = self.run_installer()
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(expected, (destination / "pre-commit").read_bytes())
+        self.assertEqual(destination.resolve(), Path(self.git("config", "--get", "core.hooksPath").decode().strip()))
+        local_hook = destination / "commit-msg"
+        local_hook.write_text("#!/bin/sh\nexit 0\n")
+        local_hook.chmod(0o755)
+        result = self.run_installer()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(local_hook.is_file())
+
+    def test_installer_migrates_existing_reviewed_checkout_hook(self):
+        self.stage_reviewed_hook()
+        self.git("config", "core.hooksPath", ".githooks")
+
+        result = self.run_installer()
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual((self.repo / ".git" / "ari-hooks").resolve(),
+                         Path(self.git("config", "--get", "core.hooksPath").decode().strip()))
 
     def test_runner_rejects_an_empty_scanner_test_suite(self):
         (self.repo / "test_empty.py").touch()
