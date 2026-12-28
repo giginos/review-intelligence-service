@@ -20,4 +20,4 @@ With Python 3 and the project Java and Maven versions on your path, enable the r
 git config --local core.hooksPath .githooks
 ```
 
-The hook checks the staged files for credential patterns and local configuration files, runs the scanner's Python tests, and runs `mvn clean verify` on a temporary copy of the staged snapshot. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
+The hook copies the raw staged files to a temporary directory, validates symlink targets, and scans for credentials and local configuration files. It then requires the Python hook tests and `mvn clean verify` to pass. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.

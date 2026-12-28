@@ -66,7 +66,7 @@ These are follow-up candidates. Each requires product approval and resolution of
 
 ## Pre-commit hook acceptance
 
-- **AC-16** · [ENG-007](non-functional-constraints/engineering-quality.md) · A clean staged snapshot runs scanner tests and both Maven suites, including the unit-coverage gate. A staged credential or critical configuration file blocks the commit without echoing its contents. A staged failing test blocks the commit even when an unstaged edit would make that test pass.
+- **AC-16** · [ENG-007](non-functional-constraints/engineering-quality.md) · A clean staged snapshot runs scanner tests and both Maven suites, including the unit-coverage gate. A staged credential or critical configuration file blocks the commit without echoing its contents. A staged failing test blocks the commit even when an unstaged edit would make that test pass. Checkout filters and sparse checkout do not alter the verified bytes. Escaping, dangling or cyclic symlinks and an empty hook test suite block verification.
 
 ## Later provider feasibility spike
 

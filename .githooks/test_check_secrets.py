@@ -30,6 +30,46 @@ class CheckSecretsTest(unittest.TestCase):
         self.assertIn("application.properties:1", findings[0])
         self.assertNotIn(value, findings[0])
 
+    def test_flags_a_literal_api_token_in_a_public_environment_example(self):
+        value = "fixture-value"
+        self.write(".env.example", f"API_TOKEN={value}\n")
+        self.assertEqual([".env.example:1: literal credential value"], list(scan(self.root)))
+
+    def test_allows_yaml_comments_after_empty_values_and_environment_references(self):
+        self.write("application.yml", "\n".join([
+            "password" + ":" + " ${DB_PASSWORD} # supplied at runtime",
+            "api-token" + ":" + ' "${ARI_TOKEN}" # also supplied at runtime',
+            "api-key" + ":" + " # intentionally empty",
+        ]))
+        self.assertEqual([], list(scan(self.root)))
+
+    def test_preserves_a_hash_inside_a_quoted_or_unspaced_yaml_value(self):
+        self.write("application.yml", "\n".join([
+            "password" + ":" + ' "${DB_PASSWORD} # literal" # comment',
+            "api-key" + ":" + " ${ARI_KEY}#literal",
+        ]))
+        self.assertEqual([
+            "application.yml:1: literal credential value",
+            "application.yml:2: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_detects_each_literal_xml_element_and_reports_its_start_line(self):
+        value = "fixture-value"
+        field_one = "password"
+        field_two = "accessToken"
+        field_three = "apiKey"
+        self.write("settings.xml", f"""<settings>
+  <{field_one}>
+    {value}
+  </{field_one}>
+  <{field_two}>${{TOKEN}}</{field_two}><{field_three}>{value}</{field_three}><{field_one}>{value}</{field_one}>
+</settings>""")
+        self.assertEqual([
+            "settings.xml:2: literal credential value",
+            "settings.xml:5: literal credential value",
+            "settings.xml:5: literal credential value",
+        ], list(scan(self.root)))
+
     def test_detects_tokens_inside_source_code(self):
         value = "gh" + "p_" + ("a" * 36)
         self.write("Example.java", f'String value = "{value}";\n')

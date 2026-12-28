@@ -1,14 +1,21 @@
 #!/bin/sh
 set -eu
+umask 077
 
 root=$(git rev-parse --show-toplevel)
-snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ari-pre-commit.XXXXXX")
+temporary_directory=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+snapshot=$(mktemp -d "$temporary_directory/ari-pre-commit.XXXXXX")
 trap 'rm -rf "$snapshot"' 0
 trap 'exit 1' HUP INT TERM
 
-git -C "$root" checkout-index --all --prefix="$snapshot/"
-cd "$snapshot"
 export PYTHONDONTWRITEBYTECODE=1
+snapshot_tool="$root/.githooks/staged_snapshot.py"
+if [ ! -f "$snapshot_tool" ] || [ -L "$snapshot_tool" ]; then
+    printf '%s\n' 'The staged-snapshot tool must be a regular file.' >&2
+    exit 1
+fi
+python3 "$snapshot_tool" "$root" "$snapshot"
+cd "$snapshot"
 python3 .githooks/check_secrets.py "$snapshot"
-python3 -m unittest discover -s .githooks -p 'test_check_secrets.py'
+python3 .githooks/run_tests.py .githooks test_check_secrets.py test_staged_snapshot.py
 mvn clean verify
