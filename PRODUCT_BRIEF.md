@@ -18,7 +18,7 @@ ARI is not a review platform, generic chatbot, SEO analyzer or automated decisio
 
 ## 2. POC scope and success criteria
 
-- Local, single-user, on-demand execution on a Mac mini M4 (16 GB RAM). Existing web hosting does not support Java; no public deployment is required.
+- Local, single-user, on-demand execution. No public deployment is required.
 - Demonstrate an end-to-end pipeline: import, normalize, deduplicate, pre-check, extract needs, group evidence, compare companies, derive opportunities and display traceable results.
 - Initial validation target: 3,000 reviews, approximately 1,000 per company, across at least two sources if permitted and available. These are targets, not verified availability.
 - Demonstrate repeatable analysis of a fixed dataset and compare against a simple LLM-summary baseline. Assess evidence fidelity, usefulness, duplication, unsupported claims, cost and runtime. Use a small manually reviewed reference sample.
@@ -82,7 +82,7 @@ Company, Comparator relationship, DataSource, Review/Evidence, Dataset snapshot,
 | BR-012 | Comparative claims require sufficient comparable evidence per company. |
 | BR-013 | Quality limitations must be visible in results. |
 | BR-014 | Reuse previously imported reviews where storage rights permit. |
-| BR-015 | Imports must be idempotent. |
+| BR-015 (retired) | Import idempotency is owned by [FC-002](specs/functional-constraints/README.md#fc-002-import-and-normalization). |
 | BR-016 | Prefer incremental imports where supported and permitted. |
 | BR-017 | Data acquisition and analysis must be independently executable. |
 | BR-018 | Reuse valid processing artifacts when relevant inputs are unchanged. |

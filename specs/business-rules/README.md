@@ -1,6 +1,6 @@
 # Business rules
 
-Each rule has one owning file. BR-001–022 carry forward the [product brief](../../PRODUCT_BRIEF.md#5-conceptual-domain). BR-023–026 are proposals that require product approval before implementation.
+Each rule has one owning file. Confirmed rules carry forward the [product brief](../../PRODUCT_BRIEF.md#5-conceptual-domain). BR-023–026 are proposals that require product approval before implementation.
 
 | Rule | Status |
 |---|---|
@@ -18,7 +18,7 @@ Each rule has one owning file. BR-001–022 carry forward the [product brief](..
 | [BR-012 Comparable evidence](br-012-comparable-evidence.md) | Confirmed |
 | [BR-013 Visible quality limitations](br-013-visible-quality-limitations.md) | Confirmed |
 | [BR-014 Permitted review reuse](br-014-permitted-review-reuse.md) | Confirmed |
-| [BR-015 Idempotent imports](br-015-idempotent-imports.md) | Confirmed |
+| BR-015 Idempotent imports | Retired · Reclassified under [FC-002](../functional-constraints/README.md#fc-002-import-and-normalization). |
 | [BR-016 Incremental imports](br-016-incremental-imports.md) | Confirmed |
 | [BR-017 Independent acquisition and analysis](br-017-independent-acquisition-and-analysis.md) | Confirmed |
 | [BR-018 Processing artifact reuse](br-018-processing-artifact-reuse.md) | Confirmed |

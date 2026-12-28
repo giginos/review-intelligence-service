@@ -8,7 +8,7 @@ Keep market context, company/source mappings and comparator rationale explicit. 
 
 ## FC-002 Import and normalization
 
-Import permitted JSON or CSV independently from analysis. Normalize identities, dates, language, review type and text. Minimize personal data before persistence and model input. Preserve permitted provenance through deduplication. Support safe retries and partial failure handling without double-counting. Provider integration is later work.
+Import permitted JSON or CSV independently from analysis. Normalize identities, dates, language, review type and text. Minimize personal data before persistence and model input. Preserve permitted provenance through deduplication. Imports are idempotent. Repeating an equivalent import reuses the committed snapshot without creating duplicate review identities or changing stored evidence. Failed or partial attempts must not expose an incomplete snapshot. Provider integration is later work.
 
 The [P2 synthetic JSON import contract](import-json-v1.md) specifies the proposed first input profile.
 
