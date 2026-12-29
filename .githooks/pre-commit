@@ -195,7 +195,8 @@ def main():
         signal.signal(signum, cancellation.record)
     status = 0
     try:
-        repo = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).rstrip("\n"))
+        repo_path = subprocess.check_output(["git", "rev-parse", "--show-toplevel"])
+        repo = Path(os.fsdecode(repo_path[:-1]))
         temporary_directory = Path(os.environ.get("TMPDIR") or "/tmp").resolve(strict=True)
         cancellation.check()
         snapshot = Path(tempfile.mkdtemp(prefix="ari-pre-commit.", dir=temporary_directory))
