@@ -24,7 +24,7 @@ PATTERNS = {
     "URL credentials": re.compile(r"\b(?:[a-z][a-z0-9+.-]*:)+//[^/\s:@]+:[^/\s@]+@", re.IGNORECASE),
 }
 KEY = r"[\w.-]*(?:password|passwd|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token)[\w.-]*"
-ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+)?['"]?{KEY}['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
+ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+)?['"]?{KEY}['"]?\s*([:=])\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
 PROPERTIES_WHITESPACE = " \t\f"
 PROPERTIES_FIELD = re.compile(r"((?:\\.|[^\\=: \t\f])*)[ \t\f]*[=:]?[ \t\f]*(.*)\Z")
@@ -42,6 +42,7 @@ MAVEN_ENV_REFERENCE = re.compile(r"\$\{env\.[A-Za-z_][A-Za-z_0-9]*\}")
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
+YAML_LIST_PREFIX = re.compile(r"^ *(?:-[ \t]+)+")
 YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<mapping>:(?=[ \t]|$))|(?P<comment>(?<!\S)#)""")
 
 
@@ -290,6 +291,7 @@ def scan(root):
         contents = contents.replace("\r\n", "\n").replace("\r", "\n")
         lines = contents.split("\n")
         raw_patterns = set()
+        yaml = suffix in {".yaml", ".yml"}
         for number, line in enumerate(lines, start=1):
             if suffix == ".properties":
                 continue
@@ -298,13 +300,17 @@ def scan(root):
                 yield f"{name}:{number}: {label}"
             if suffix == ".json":
                 continue
-            assignment = ASSIGNMENT.fullmatch(line)
+            key_line = YAML_LIST_PREFIX.sub(lambda prefix: " " * prefix.end(), line) if yaml else line
+            assignment = ASSIGNMENT.fullmatch(key_line)
             if assignment:
-                value = yaml_value(assignment[1]) if suffix in {".yaml", ".yml"} else assignment[1]
+                separator, value = assignment.groups()
+                if yaml:
+                    value = yaml_value(value)
                 if is_literal(value):
                     yield f"{name}:{number}: literal credential value"
                     continue
-                if suffix in {".yaml", ".yml"} and yaml_has_indented_scalar(lines, number, line):
+                # Equals-form list strings continue at sequence indentation. Mapping values use the key column.
+                if yaml and yaml_has_indented_scalar(lines, number, line if separator == "=" else key_line):
                     yield f"{name}:{number}: multiline YAML credential value"
                     continue
             if any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line)):
