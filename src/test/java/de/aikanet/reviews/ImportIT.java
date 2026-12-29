@@ -31,7 +31,7 @@ class ImportIT {
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
         assertEquals(0, migration.exitCode(), migration.log());
 
-        String synthetic = review("shared-id", "Helpful detail. Contact reader@example.invalid. Call (555) 010-2048.");
+        String synthetic = review("shared-id", "Helpful detail. Contact reader@bücher.invalid. Call (555) 010-2048ext123.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
         assertEquals(0, first.exitCode(), first.log());
