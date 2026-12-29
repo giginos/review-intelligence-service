@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr
+from io import StringIO
 import os
 import runpy
 from pathlib import Path
@@ -8,7 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 HOOK = Path(__file__).with_name("pre-commit")
 BOOTSTRAP = runpy.run_path(str(HOOK))
@@ -316,9 +318,16 @@ while True:
         signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
         previous = {sig: signal.getsignal(sig) for sig in signals}
         main = BOOTSTRAP["main"]
+        check_output = subprocess.check_output
+
+        def fixture_git_root(command, **kwargs):
+            if command == ["git", "rev-parse", "--show-toplevel"]:
+                return str(self.repo) + "\n"
+            return check_output(command, **kwargs)
+
         try:
             with patch.dict(main.__globals__, {"verify_commit": verify}), patch.object(
-                subprocess, "check_output", return_value=str(self.repo) + "\n"
+                subprocess, "check_output", side_effect=fixture_git_root
             ):
                 try:
                     return main()
@@ -369,21 +378,20 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
             def __init__(self, process):
                 self.process = process
 
-            def __enter__(self):
-                self.process.__enter__()
-                return self
-
-            def __exit__(self, *exc):
+            def wait(self, *args, **kwargs):
+                status = self.process.wait(*args, **kwargs)
                 signal.raise_signal(signal.SIGINT)
-                return self.process.__exit__(*exc)
+                return status
 
             def __getattr__(self, name):
                 return getattr(self.process, name)
 
         def launch(*args, **kwargs):
             process = popen(*args, **kwargs)
-            running.append(process)
-            return SignalAtHandoff(process)
+            if kwargs.get("start_new_session"):
+                running.append(process)
+                return SignalAtHandoff(process)
+            return process
 
         def verify(_repo, snapshot, *args):
             snapshots.append(snapshot)
@@ -425,22 +433,59 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
 
     def test_process_group_ignores_zombies_but_waits_for_live_workers(self):
         with patch.object(os, "killpg"), patch.object(
-            subprocess, "check_output", side_effect=[b"72 Z+\n89 S\n", b"72 Z+\n72 D\n", b""]
-        ):
-            self.assertFalse(BOOTSTRAP["has_live_group_members"](72))
-            self.assertTrue(BOOTSTRAP["has_live_group_members"](72))
-            self.assertTrue(BOOTSTRAP["has_live_group_members"](72))
+            subprocess, "check_output", side_effect=[
+                b"72 Z+\n89 S\n", b"72 Z+\n72 D\n", b"", subprocess.TimeoutExpired("ps", 1)
+            ]
+        ) as probe:
+            self.assertFalse(BOOTSTRAP["has_live_group_members"](72, 1))
+            self.assertTrue(BOOTSTRAP["has_live_group_members"](72, 1))
+            self.assertTrue(BOOTSTRAP["has_live_group_members"](72, 1))
+            self.assertTrue(BOOTSTRAP["has_live_group_members"](72, 1))
+        self.assertEqual(1, probe.call_args.kwargs["timeout"])
 
     def test_forced_teardown_waits_for_live_workers_after_sending_sigkill(self):
         process = Mock(pid=72)
         stop = BOOTSTRAP["stop_verification_group"]
-        with patch.dict(stop.__globals__, {"has_live_group_members": Mock(side_effect=[True, True, False])}), patch.object(
+        probe = Mock(side_effect=[True, False])
+        with patch.dict(stop.__globals__, {"has_live_group_members": probe}), patch.object(
             os, "killpg"
-        ) as send, patch.object(time, "monotonic", side_effect=[0, 45, 45, 46]), patch.object(time, "sleep") as pause:
+        ) as send, patch.object(time, "monotonic", side_effect=[0, 45, 45, 46, 47, 49.5]), patch.object(
+            time, "sleep"
+        ) as pause:
             stop(process)
         self.assertEqual([call(72, signal.SIGTERM), call(72, signal.SIGKILL)], send.call_args_list)
+        self.assertEqual([call(72, 1), call(72, 0.5)], probe.call_args_list)
         pause.assert_called_once()
-        process.wait.assert_called_once()
+        process.wait.assert_not_called()
+
+    def test_unconfirmed_teardown_retains_snapshot_without_waiting_again(self):
+        snapshots = []
+        process = MagicMock(pid=72)
+        run_step = BOOTSTRAP["run_step"]
+        stop = BOOTSTRAP["stop_verification_group"]
+
+        def verify(_repo, snapshot, cancellation):
+            snapshots.append(snapshot)
+            self.addCleanup(shutil.rmtree, snapshot, ignore_errors=True)
+
+            def launch(*args, **kwargs):
+                cancellation.record(signal.SIGINT, None)
+                return process
+
+            with patch.object(subprocess, "Popen", side_effect=launch), patch.object(
+                os, "killpg"
+            ), patch.object(time, "monotonic", side_effect=[0, 45, 45, 50]), patch.dict(
+                stop.__globals__, {"has_live_group_members": Mock(return_value=True)}
+            ):
+                run_step(["fixture"], snapshot, self.git_env, cancellation)
+
+        with redirect_stderr(StringIO()) as errors:
+            self.assertEqual(130, self.run_fixture_main(verify))
+        self.assertIn(str(snapshots[0]), errors.getvalue())
+        self.assertTrue(snapshots[0].is_dir())
+        self.assertEqual(0o700, snapshots[0].stat().st_mode & 0o777)
+        process.wait.assert_not_called()
+        process.__exit__.assert_not_called()
 
     def test_installed_hook_waits_for_build_cleanup_when_terminated(self):
         self.assert_hook_waits_for_cleanup("""
@@ -631,6 +676,36 @@ wait
         self.assertEqual(before, config.read_bytes())
         self.assertTrue(os.access(existing, os.X_OK))
         self.assertFalse((destination / "pre-commit").exists())
+
+    def test_installer_refuses_unlistable_active_and_destination_hook_directories(self):
+        self.stage_reviewed_hook()
+        active = self.repo / "custom-hooks"
+        active.mkdir()
+        destination = self.repo / ".git" / "ari-hooks"
+        destination.mkdir()
+        self.git("config", "core.hooksPath", active.name)
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+
+        for directory in (active, destination):
+            with self.subTest(directory=directory.name):
+                hook = directory / "pre-push"
+                hook.write_text("#!/bin/sh\nexit 0\n")
+                hook.chmod(0o755)
+                directory.chmod(0o300)
+                try:
+                    if os.access(directory, os.R_OK):
+                        self.skipTest("Fixture requires a user subject to directory permissions.")
+                    self.assertTrue(os.access(hook, os.X_OK))
+                    result = self.run_installer()
+                finally:
+                    directory.chmod(0o700)
+                    hook.unlink()
+
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn("Cannot inspect the existing hooks directory", result.stderr)
+                self.assertEqual(before, config.read_bytes())
+                self.assertFalse((destination / "pre-commit").exists())
 
     def test_installer_preserves_active_hooks_in_effective_directory(self):
         self.stage_reviewed_hook()

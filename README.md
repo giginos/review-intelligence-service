@@ -65,21 +65,55 @@ With Python 3 and the project Java and Maven versions on your path, install the 
         active_hooks="$(CDPATH= cd "$active_hooks" && pwd -P)"
     fi
     if [ "$active_hooks" != "$hook_dir" ]; then
-        for hook in "$hook_dir"/*; do
-            [ -f "$hook" ] && [ -x "$hook" ] || continue
-            case "$hook" in
-                "$destination"|*.sample) continue ;;
-            esac
-            printf '%s\n' 'The ARI destination contains an existing hook. Review and migrate it before installing.' >&2
-            exit 1
-        done
-        python3 -I -B - "$scope" "$config_file" <<'PYTHON'
+        allowed_active=
+        case "$active_hooks/pre-commit" in
+            "$checkout/.githooks/pre-commit"|"$common_hooks/pre-commit")
+                if is_reviewed_ari_hook "$active_hooks/pre-commit"; then
+                    allowed_active="$active_hooks/pre-commit"
+                fi ;;
+        esac
+        python3 -I -B - "$scope" "$config_file" "$active_hooks" "$hook_dir" "$allowed_active" <<'PYTHON'
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 
-scope, config_file = sys.argv[1:]
+scope, config_file, active_hooks, hook_dir, allowed_active = sys.argv[1:]
+
+
+def executable_hooks(directory):
+    try:
+        try:
+            entries = sorted(Path(directory).iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        if not os.access(directory, os.X_OK):
+            raise PermissionError
+        for entry in entries:
+            if entry.name.endswith(".sample"):
+                continue
+            try:
+                mode = entry.stat().st_mode
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(mode) and os.access(entry, os.X_OK):
+                yield entry
+    except OSError:
+        sys.exit("Cannot inspect the existing hooks directory. Git configuration was left alone.")
+
+
+for hook in executable_hooks(hook_dir):
+    if hook.name != "pre-commit":
+        sys.exit("The ARI destination contains an existing hook. Review and migrate it before installing.")
+for hook in executable_hooks(active_hooks):
+    if str(hook) != allowed_active:
+        sys.exit(
+            f"The installer would disable the existing hook {hook}.\n"
+            "Keep the current hooks path. Review and migrate your hooks before switching, "
+            "or integrate the reviewed ARI bootstrap into your existing pre-commit hook."
+        )
+
 result = subprocess.run(
     ["git", "config", scope, "--includes", "--null", "--show-origin", "--get", "core.hooksPath"],
     stdout=subprocess.PIPE,
@@ -118,19 +152,6 @@ print(sum(field.startswith(b"worktree ") for field in listing.split(b"\0")))
                 exit 1
             fi
         fi
-        for hook in "$active_hooks"/*; do
-            [ -f "$hook" ] && [ -x "$hook" ] || continue
-            case "$hook" in
-                *.sample) continue ;;
-                "$checkout/.githooks/pre-commit"|"$common_hooks/pre-commit")
-                    if is_reviewed_ari_hook "$hook"; then
-                        continue
-                    fi ;;
-            esac
-            printf 'The installer would disable the existing hook %s.\n' "$hook" >&2
-            printf '%s\n' 'Keep the current hooks path. Review and migrate your hooks before switching, or integrate the reviewed ARI bootstrap into your existing pre-commit hook.' >&2
-            exit 1
-        done
     fi
     mkdir -p "$hook_dir"
     bootstrap="$(mktemp "$hook_dir/pre-commit.XXXXXX")"
@@ -148,4 +169,4 @@ print(sum(field.startswith(b"worktree ") for field in listing.split(b"\0")))
 )
 ```
 
-The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. The installer leaves the hooks path in place when an include controls it or when any Git config scope has branch-conditional includes. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
+The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. Switching also requires read and search access to both existing hooks directories. The installer leaves the hooks path in place when an include controls it or when any Git config scope has branch-conditional includes. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.

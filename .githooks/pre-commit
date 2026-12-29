@@ -6,6 +6,7 @@ exec python3 -I -B "$0" "$@"
 from contextlib import suppress
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -96,7 +97,11 @@ def verify_links(snapshot, cancellation=None):
                 ) from None
 
 
-def has_live_group_members(group):
+class VerificationTeardownError(Exception):
+    pass
+
+
+def has_live_group_members(group, timeout):
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
@@ -106,9 +111,9 @@ def has_live_group_members(group):
     # It cannot use the snapshot. If process state is unavailable, wait conservatively.
     try:
         rows = subprocess.check_output(
-            ["ps", "-ax", "-o", "pgid=", "-o", "stat="], stderr=subprocess.DEVNULL,
+            ["ps", "-ax", "-o", "pgid=", "-o", "stat="], stderr=subprocess.DEVNULL, timeout=timeout,
         ).splitlines()
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):
         return True
     group_id = str(group).encode("ascii")
     states = []
@@ -120,21 +125,20 @@ def has_live_group_members(group):
 
 
 def stop_verification_group(process):
-    for termination_signal, grace in ((signal.SIGTERM, 45), (signal.SIGKILL, 5)):
-        with suppress(ProcessLookupError):
-            os.killpg(process.pid, termination_signal)
-        deadline = time.monotonic() + grace
-        while True:
-            # Reap the leader independently. Cleanup workers may still use the snapshot.
-            process.poll()
-            if not has_live_group_members(process.pid):
-                process.wait()
-                return
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            time.sleep(min(0.05, remaining))
-    raise ValueError("Could not confirm verification workers stopped after forced termination.")
+    try:
+        for termination_signal, grace in ((signal.SIGTERM, 45), (signal.SIGKILL, 5)):
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, termination_signal)
+            deadline = time.monotonic() + grace
+            while (remaining := deadline - time.monotonic()) > 0:
+                # The leader can exit before its workers. Neither check may block indefinitely.
+                leader_exited = process.poll() is not None
+                if not has_live_group_members(process.pid, min(1, remaining)) and leader_exited:
+                    return
+                time.sleep(max(0, min(0.05, deadline - time.monotonic())))
+    except OSError as error:
+        raise VerificationTeardownError from error
+    raise VerificationTeardownError
 
 
 def run_step(command, snapshot, env, cancellation):
@@ -144,17 +148,15 @@ def run_step(command, snapshot, env, cancellation):
     except OSError:
         cancellation.check()
         raise
-    with process:
-        try:
-            while cancellation.signum is None:
-                try:
-                    returncode = process.wait(timeout=0.1)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-        finally:
-            # The leader can exit before its workers. Drain the group before releasing ownership.
-            stop_verification_group(process)
+    try:
+        while cancellation.signum is None:
+            try:
+                returncode = process.wait(timeout=0.1)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    finally:
+        stop_verification_group(process)
     cancellation.check()
     if returncode:
         raise subprocess.CalledProcessError(returncode, command)
@@ -196,8 +198,22 @@ def main():
         repo = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).rstrip("\n"))
         temporary_directory = Path(os.environ.get("TMPDIR") or "/tmp").resolve(strict=True)
         cancellation.check()
-        with tempfile.TemporaryDirectory(prefix="ari-pre-commit.", dir=temporary_directory) as directory:
-            verify_commit(repo, Path(directory), cancellation)
+        snapshot = Path(tempfile.mkdtemp(prefix="ari-pre-commit.", dir=temporary_directory))
+        confirmed_teardown = True
+        try:
+            verify_commit(repo, snapshot, cancellation)
+        except VerificationTeardownError:
+            confirmed_teardown = False
+            print(f"Could not confirm verification workers stopped. Private snapshot retained at {snapshot}.",
+                  file=sys.stderr)
+            status = 1
+        finally:
+            if confirmed_teardown:
+                try:
+                    shutil.rmtree(snapshot)
+                except OSError:
+                    print(f"Could not remove private snapshot at {snapshot}.", file=sys.stderr)
+                    status = 1
     except SystemExit:
         if not cancellation.status:
             raise
