@@ -2,11 +2,13 @@ import os
 import runpy
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 HOOK = Path(__file__).with_name("pre-commit")
 BOOTSTRAP = runpy.run_path(str(HOOK))
@@ -225,6 +227,88 @@ git -C "$ARI_TEST_FIXTURE_REPO" add second
         self.assertNotIn("unstaged hook ran", result.stderr)
         self.assertNotIn("fixture-value", result.stderr)
         self.assertEqual([], list(tmpdir.glob("ari-pre-commit.*")))
+
+    def test_startup_interruption_cleans_the_launched_verifier_group(self):
+        worker = """
+from pathlib import Path
+import signal
+import sys
+
+def finish(*_):
+    Path(sys.argv[2]).write_text(str(Path.cwd()))
+    raise SystemExit(0)
+
+signal.signal(signal.SIGTERM, finish)
+signal.alarm(10)
+Path(sys.argv[1]).touch()
+while True:
+    signal.pause()
+"""
+        popen = subprocess.Popen
+        cancellation_signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+        previous = {sig: signal.getsignal(sig) for sig in cancellation_signals}
+        try:
+            for sig in cancellation_signals:
+                signal.signal(sig, BOOTSTRAP["interrupt"])
+            for index, sig in enumerate(cancellation_signals):
+                with self.subTest(signal=sig):
+                    ready = self.snapshot / f"ready-{index}"
+                    cleaned = self.snapshot / f"cleaned-{index}"
+                    command = [sys.executable, "-I", "-B", "-c", worker, str(ready), str(cleaned)]
+                    child = None
+
+                    def launch(*args, **kwargs):
+                        nonlocal child
+                        child = popen(*args, **kwargs)
+                        deadline = time.monotonic() + 5
+                        while not ready.exists() and child.poll() is None and time.monotonic() < deadline:
+                            time.sleep(0.01)
+                        self.assertTrue(ready.exists(), "Verifier did not install its cleanup handler.")
+                        signal.raise_signal(sig)
+                        signal.raise_signal(cancellation_signals[(index + 1) % len(cancellation_signals)])
+                        return child
+
+                    try:
+                        with patch.object(subprocess, "Popen", side_effect=launch):
+                            with self.assertRaises(SystemExit) as result:
+                                BOOTSTRAP["run_step"](command, self.snapshot, self.git_env)
+                        self.assertEqual(128 + sig, result.exception.code)
+                        self.assertEqual(self.snapshot.resolve(), Path(cleaned.read_text()))
+                        self.assertEqual(0, child.poll())
+                        for installed in cancellation_signals:
+                            self.assertIs(BOOTSTRAP["interrupt"], signal.getsignal(installed))
+                    finally:
+                        if child is not None and child.poll() is None:
+                            child.kill()
+                            child.wait(timeout=5)
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+
+    def test_startup_interruption_takes_precedence_over_a_spawn_failure(self):
+        popen = subprocess.Popen
+        command = [str(self.snapshot / "missing-verifier")]
+        attempts = 0
+
+        def interrupted_launch(*args, **kwargs):
+            nonlocal attempts
+            signal.raise_signal(signal.SIGINT)
+            attempts += 1
+            return popen(*args, **kwargs)
+
+        with self.assertRaises(FileNotFoundError):
+            BOOTSTRAP["run_step"](command, self.snapshot, self.git_env)
+        previous = signal.getsignal(signal.SIGINT)
+        signal.signal(signal.SIGINT, BOOTSTRAP["interrupt"])
+        try:
+            with patch.object(subprocess, "Popen", side_effect=interrupted_launch):
+                with self.assertRaises(SystemExit) as result:
+                    BOOTSTRAP["run_step"](command, self.snapshot, self.git_env)
+            self.assertEqual(130, result.exception.code)
+            self.assertEqual(1, attempts)
+            self.assertIs(BOOTSTRAP["interrupt"], signal.getsignal(signal.SIGINT))
+        finally:
+            signal.signal(signal.SIGINT, previous)
 
     def test_installed_hook_waits_for_build_cleanup_when_terminated(self):
         self.assert_hook_waits_for_cleanup("""

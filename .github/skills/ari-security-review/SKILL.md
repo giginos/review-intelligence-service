@@ -17,6 +17,7 @@ license: MIT
 
 - Write down the expected invariant at each step from input to outcome. Check both the intended path and alternate sources of the same input. Examples include the index versus the checkout, replacement objects, aliases, parent-directory discovery, and shared versus worktree-specific Git configuration.
 - Compare the control with the actual consumer. Check how the pinned runtime interprets equivalent inputs after decoding, escaping, parsing, or configuration precedence. For a credential scanner, cover the relevant toolchain’s private paths, alternate filenames, and valid representations. Use synthetic values and verify diagnostics omit their contents.
+- For process or resource ownership, test cancellation during acquisition, after acquisition, and during cleanup. Inject the failure at the handoff so a test that starts after the handle is available cannot miss the startup window.
 - Check normal success, a realistic rejection and any adjacent caller that shares the behavior. When a defect is reproduced, name the failed invariant and use the same test to check sibling formats and entry points before choosing the fix.
 
 ## Gate publication on evidence
