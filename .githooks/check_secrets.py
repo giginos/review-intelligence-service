@@ -42,7 +42,7 @@ MAVEN_ENV_REFERENCE = re.compile(r"\$\{env\.[A-Za-z_][A-Za-z_0-9]*\}")
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
-YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<comment>(?<!\S)#)""")
+YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<mapping>:(?=[ \t]|$))|(?P<comment>(?<!\S)#)""")
 
 
 def yaml_value(value):
@@ -50,6 +50,27 @@ def yaml_value(value):
         if match["comment"]:
             return value[:match.start()].rstrip()
     return value
+
+
+def yaml_has_indented_scalar(lines, number, key_line):
+    indent = len(key_line) - len(key_line.lstrip(" "))
+    for index in range(number, len(lines)):
+        line = lines[index]
+        node = yaml_value(line.lstrip(" ")).rstrip()
+        if not node:
+            continue
+        if len(line) - len(line.lstrip(" ")) <= indent:
+            return False
+        # A collection has its own entries; only an indented scalar extends this credential.
+        if node.startswith(("[", "{")) or re.match(r"[?:-](?:[ \t]|$)", node):
+            return False
+        if node.startswith(("'", '"')):
+            quoted = YAML_TOKEN.match(node)
+            if quoted is None:
+                return True
+            return re.match(r"[ \t]*:(?=[ \t]|$)", node[quoted.end():]) is None
+        return not any(match["mapping"] for match in YAML_TOKEN.finditer(node))
+    return False
 
 
 def is_literal(value):
@@ -282,6 +303,9 @@ def scan(root):
                 value = yaml_value(assignment[1]) if suffix in {".yaml", ".yml"} else assignment[1]
                 if is_literal(value):
                     yield f"{name}:{number}: literal credential value"
+                    continue
+                if suffix in {".yaml", ".yml"} and yaml_has_indented_scalar(lines, number, line):
+                    yield f"{name}:{number}: multiline YAML credential value"
                     continue
             if any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line)):
                 yield f"{name}:{number}: literal credential value"

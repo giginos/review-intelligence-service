@@ -56,6 +56,31 @@ class CheckSecretsTest(unittest.TestCase):
             "application.yml:2: literal credential value",
         ], list(scan(self.root)))
 
+    def test_rejects_multiline_yaml_credential_scalars_preserving_nested_collections(self):
+        self.write("application.yml", "\n".join([
+            "password:",
+            "  # A comment can precede the value.",
+            "  synthetic-value",
+            "auth-token: ${ARI_TOKEN}",
+            "  synthetic-suffix",
+            "api-key:",
+            '  "synthetic: quoted"',
+            "secrets:",
+            "  postgres-password:",
+            "    environment: ARI_DB_PASS",
+            "other-secrets:",
+            "  - source: public-label",
+            "api-token:",
+            "plain-setting: value",
+        ]))
+        findings = list(scan(self.root))
+        self.assertEqual([
+            "application.yml:1: multiline YAML credential value",
+            "application.yml:4: multiline YAML credential value",
+            "application.yml:6: multiline YAML credential value",
+        ], findings)
+        self.assertNotIn("synthetic", "\n".join(findings))
+
     def test_detects_each_literal_xml_element_and_reports_its_start_line(self):
         value = "fixture-value"
         field_one = "password"

@@ -112,12 +112,7 @@ class VerificationTeardownError(Exception):
 
 
 def has_live_group_members(group, timeout):
-    try:
-        os.killpg(group, 0)
-    except ProcessLookupError:
-        return False
-
-    # An orphaned zombie still belongs to the group until its parent reaps it.
+    # An exited worker still belongs to the group until its parent reaps it.
     # It cannot use the snapshot. If process state is unavailable, wait conservatively.
     try:
         rows = subprocess.check_output(
@@ -134,19 +129,41 @@ def has_live_group_members(group, timeout):
     return not states or any(not state.startswith(b"Z") for state in states)
 
 
+def verifier_has_exited(pid):
+    # Keep the unreaped child PID reserved until the last group signal.
+    if hasattr(os, "waitid"):
+        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    try:
+        # Older macOS Python versions do not expose waitid.
+        state = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "stat="], stderr=subprocess.DEVNULL, timeout=1,
+        )
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1:
+            raise ChildProcessError("The verifier PID could not be found.") from error
+        raise OSError("Could not observe the verifier process state.") from error
+    except subprocess.TimeoutExpired as error:
+        raise OSError("Could not observe the verifier process state.") from error
+    if not state.strip():
+        raise ChildProcessError("The verifier PID could not be found.")
+    return state.lstrip().startswith(b"Z")
+
+
 def stop_verification_group(process):
     try:
+        if not has_live_group_members(process.pid, 1):
+            return process.wait(timeout=0)
         for termination_signal, grace in ((signal.SIGTERM, 45), (signal.SIGKILL, 5)):
-            with suppress(ProcessLookupError):
+            # macOS can refuse signals when every remaining member has already exited.
+            with suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, termination_signal)
             deadline = time.monotonic() + grace
             while (remaining := deadline - time.monotonic()) > 0:
-                # The leader can exit before its workers. Neither check may block indefinitely.
-                leader_exited = process.poll() is not None
-                if not has_live_group_members(process.pid, min(1, remaining)) and leader_exited:
-                    return
+                if not has_live_group_members(process.pid, min(1, remaining)):
+                    # No more group operations may follow reaping.
+                    return process.wait(timeout=0)
                 time.sleep(max(0, min(0.05, deadline - time.monotonic())))
-    except OSError as error:
+    except (OSError, subprocess.TimeoutExpired) as error:
         raise VerificationTeardownError from error
     raise VerificationTeardownError
 
@@ -158,15 +175,16 @@ def run_step(command, snapshot, env, cancellation):
     except OSError:
         cancellation.check()
         raise
+    owns_group = True
     try:
-        while cancellation.signum is None:
-            try:
-                returncode = process.wait(timeout=0.1)
-                break
-            except subprocess.TimeoutExpired:
-                continue
+        while cancellation.signum is None and not verifier_has_exited(process.pid):
+            time.sleep(0.1)
+    except ChildProcessError as error:
+        owns_group = False
+        raise VerificationTeardownError from error
     finally:
-        stop_verification_group(process)
+        if owns_group:
+            returncode = stop_verification_group(process)
     cancellation.check()
     if returncode:
         raise subprocess.CalledProcessError(returncode, command)
@@ -199,6 +217,8 @@ def verify_commit(repo, snapshot, cancellation):
 
 def main():
     os.umask(0o077)
+    # An inherited ignored SIGCHLD can auto-reap children before group teardown.
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     cancellation = Cancellation()
     # Record signals until teardown completes, including removal of the snapshot.
     for signum in VERIFICATION_SIGNALS:
