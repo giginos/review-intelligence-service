@@ -96,15 +96,21 @@ final class ReviewNormalization {
         }
         try {
             URI uri = URI.create(input);
-            if (("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
-                    && uri.getHost() != null && uri.getHost().toLowerCase(Locale.ROOT).endsWith(".invalid")
-                    && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null) {
-                return uri.toString();
-            }
+            return allowedReference(uri) ? uri.toString() : null;
         } catch (IllegalArgumentException _) {
             // An unparseable optional reference is discarded.
         }
         return null;
+    }
+
+    private static boolean allowedReference(URI uri) {
+        return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                && uri.getHost() != null && uri.getHost().toLowerCase(Locale.ROOT).endsWith(".invalid")
+                && !hasPrivateParts(uri);
+    }
+
+    private static boolean hasPrivateParts(URI uri) {
+        return uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null;
     }
 
     private static Outcome quality(StoredReview review) {
@@ -114,10 +120,14 @@ final class ReviewNormalization {
         if (!review.reviewText().codePoints().anyMatch(Character::isLetter)) {
             return Outcome.UNUSABLE_TEXT;
         }
-        if (review.publishedOn() == null) {
+        return metadataOutcome(review.publishedOn(), review.language());
+    }
+
+    private static Outcome metadataOutcome(LocalDate publishedOn, String language) {
+        if (publishedOn == null) {
             return Outcome.INVALID_DATE;
         }
-        return LANGUAGE.equals(review.language()) ? Outcome.ELIGIBLE : Outcome.INVALID_LANGUAGE;
+        return LANGUAGE.equals(language) ? Outcome.ELIGIBLE : Outcome.INVALID_LANGUAGE;
     }
 
     record Candidate(StoredReview review, Outcome outcome) {

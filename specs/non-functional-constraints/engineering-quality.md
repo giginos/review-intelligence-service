@@ -12,6 +12,15 @@ These are confirmed engineering requirements. Tooling, versions and dependency d
 | ENG-006 | Require at least **80% unit-test line coverage** across production Java classes, measured using unit-test execution data only. Enforce it in the normal verification build and fail verification on missing or stale coverage data, zero unit tests or skipped suites. Integration tests run and report independently. |
 | ENG-007 | The installed local pre-commit bootstrap verifies the tree Git will commit in a private temporary directory. Install the self-contained bootstrap outside the checkout and let it materialize and validate the tree before running staged code. Staged scanner, tests and build commands run from the validated snapshot. Preserve blob bytes and executable modes, including sparse-checkout entries. Exclude intent-to-add entries and ignore local replacement objects. Before running staged code, reject symlinks that cannot resolve to a target within the snapshot. Reject flagged credentials or critical local configuration, then require at least one passing test in each required hook suite and full Maven verification. Anchor Maven's project configuration and POM at the snapshot. The hook uses the developer's trusted toolchain and is a local check for accidental disclosure. Check the commits selected for public publication for sensitive content, including commits created before the hook was enabled. |
 | ENG-008 | Require GitHub Actions check `ARI Verify` before merging to `main`, without bypass actors. Run the ENG-006 Maven build on the exact GitHub pull request merge commit for each PR, including intermediate branches in a native stack. Require checkout or build failures to fail the check. Once the Docker workflow is present, run the same check through the disposable Compose test project. Use a standard GitHub-hosted runner and give the PR workflow no repository token permissions or secrets. |
+| ENG-009 | Apply the [Java maintainability limits](#java-maintainability-limits) to application, test and build-integration source. Review changes against these limits before publication. |
+
+## Java maintainability limits
+
+- Keep cyclomatic complexity at **5 or less per method or function**. Start at one and count decision points, including short-circuit boolean operators and conditional expressions.
+- Keep each Java source file at **500 physical lines or fewer**, including blank lines and comments.
+- Declare **at most four parameters per method or function**. Group related inputs in a named type when they form one concept.
+
+Use functions and types that express the responsibility being separated. Check these limits in review until a static-analysis configuration enforces them automatically.
 
 ## Proposed verification design
 

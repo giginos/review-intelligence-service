@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 
@@ -16,6 +17,7 @@ import org.springframework.core.env.StandardEnvironment;
 final class ImportCommand {
 
     private static final String ROLE = "ari_app";
+    private static final Set<String> RETRYABLE_SQL_STATES = Set.of("23505", "40001", "40P01");
 
     private ImportCommand() {
     }
@@ -28,7 +30,7 @@ final class ImportCommand {
                    ImportOperation operation) {
         List<SyntheticJson.InputReview> batch;
         try {
-            batch = "-".equals(file) ? SyntheticJson.read(System.in) : SyntheticJson.read(Path.of(file));
+            batch = readBatch(file);
         } catch (IOException | RuntimeException _) {
             logger.warning("Import rejected. Provide a bounded UTF-8 version 1 JSON file.");
             return 2;
@@ -56,6 +58,10 @@ final class ImportCommand {
         }
     }
 
+    private static List<SyntheticJson.InputReview> readBatch(String file) throws IOException {
+        return "-".equals(file) ? SyntheticJson.read(System.in) : SyntheticJson.read(Path.of(file));
+    }
+
     private static DatasetSnapshot persist(String url, String credential, List<SyntheticJson.InputReview> batch) {
         MigrationCommand.flyway(url, ROLE, credential).validate();
         try (var context = new AnnotationConfigApplicationContext()) {
@@ -75,8 +81,8 @@ final class ImportCommand {
 
     private static boolean retryable(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql && ("23505".equals(sql.getSQLState())
-                    || "40001".equals(sql.getSQLState()) || "40P01".equals(sql.getSQLState()))) {
+            if (cause instanceof SQLException sql && sql.getSQLState() != null
+                    && RETRYABLE_SQL_STATES.contains(sql.getSQLState())) {
                 return true;
             }
         }

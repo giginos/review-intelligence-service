@@ -7,6 +7,7 @@ import java.util.EnumMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -40,7 +41,7 @@ class SnapshotImport {
                         .collect(Collectors.toMap(StoredReview::sourceReviewId, review -> review));
         Set<DatasetSnapshot.SnapshotReview> retained = groups.entrySet().stream()
                 .map(entry -> retain(entry.getValue(), existing.get(entry.getKey()), outcomes))
-                .filter(id -> id != null)
+                .filter(Objects::nonNull)
                 .map(DatasetSnapshot.SnapshotReview::new)
                 .collect(Collectors.toUnmodifiableSet());
         var excluded = outcomes.entrySet().stream()
@@ -68,9 +69,8 @@ class SnapshotImport {
     }
 
     private Long retain(List<Candidate> group, StoredReview existing, Map<Outcome, Integer> outcomes) {
-        Candidate first = group.getFirst();
-        if (group.stream().anyMatch(candidate -> !first.review().equals(candidate.review()))
-                || (existing != null && !first.review().equals(existing.withId(null)))) {
+        Candidate first = group.get(0);
+        if (conflicts(first.review(), group, existing)) {
             outcomes.merge(Outcome.CONFLICTING_ID, group.size(), Integer::sum);
             return null;
         }
@@ -82,6 +82,11 @@ class SnapshotImport {
             return null;
         }
         return existing != null ? existing.id() : reviews.save(first.review()).id();
+    }
+
+    private static boolean conflicts(StoredReview candidate, List<Candidate> group, StoredReview existing) {
+        return group.stream().anyMatch(other -> !candidate.equals(other.review()))
+                || (existing != null && !candidate.equals(existing.withId(null)));
     }
 
     private static String snapshotKey(Set<DatasetSnapshot.SnapshotReview> retained,

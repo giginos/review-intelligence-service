@@ -61,23 +61,31 @@ final class SyntheticJson {
             List<InputReview> records = null;
             while (parser.nextToken() == PROPERTY_NAME) {
                 String field = parser.currentName();
-                var value = parser.nextToken();
+                parser.nextToken();
                 switch (field) {
                     case "schemaVersion" -> {
-                        require(value == VALUE_NUMBER_INT && parser.getIntValue() == 1);
+                        validateVersion(parser);
                         supportedVersion = true;
                     }
                     case "reviews" -> {
-                        require(value == START_ARRAY);
+                        require(parser.currentToken() == START_ARRAY);
                         records = readReviews(parser);
                     }
                     default -> throw new IllegalArgumentException("Unexpected import field.");
                 }
             }
-            require(parser.currentToken() == END_OBJECT && supportedVersion && records != null
-                    && parser.nextToken() == null);
+            validateDocumentEnd(parser, supportedVersion, records);
             return List.copyOf(records);
         }
+    }
+
+    private static void validateVersion(JsonParser parser) {
+        require(parser.currentToken() == VALUE_NUMBER_INT && parser.getIntValue() == 1);
+    }
+
+    private static void validateDocumentEnd(JsonParser parser, boolean supportedVersion, List<InputReview> records) {
+        require(parser.currentToken() == END_OBJECT && supportedVersion && records != null
+                && parser.nextToken() == null);
     }
 
     private static List<InputReview> readReviews(JsonParser parser) {
@@ -95,21 +103,30 @@ final class SyntheticJson {
         Integer rating = null;
         while (parser.nextToken() == PROPERTY_NAME) {
             String name = parser.currentName();
-            var value = parser.nextToken();
+            parser.nextToken();
             if ("rating".equals(name)) {
-                require(value == VALUE_NUMBER_INT);
-                rating = parser.getIntValue();
-                require(rating >= 1 && rating <= 5);
+                rating = readRating(parser);
             } else {
-                require(TEXT_FIELDS.contains(name) && value == VALUE_STRING);
-                String text = parser.getString();
-                require(!"text".equals(name) || text.codePointCount(0, text.length()) <= MAX_TEXT);
-                fields.put(name, text);
+                fields.put(name, readTextField(parser, name));
             }
         }
         require(parser.currentToken() == END_OBJECT);
         return new InputReview(fields.get("sourceId"), fields.get("sourceReviewId"), fields.get("publishedOn"),
                 fields.get("language"), fields.get("text"), rating, fields.get("sourceUrl"));
+    }
+
+    private static int readRating(JsonParser parser) {
+        require(parser.currentToken() == VALUE_NUMBER_INT);
+        int rating = parser.getIntValue();
+        require(rating >= 1 && rating <= 5);
+        return rating;
+    }
+
+    private static String readTextField(JsonParser parser, String name) {
+        require(TEXT_FIELDS.contains(name) && parser.currentToken() == VALUE_STRING);
+        String text = parser.getString();
+        require(!"text".equals(name) || text.codePointCount(0, text.length()) <= MAX_TEXT);
+        return text;
     }
 
     private static void require(boolean valid) {

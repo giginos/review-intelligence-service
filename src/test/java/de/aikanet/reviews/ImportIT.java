@@ -100,15 +100,14 @@ class ImportIT {
             var second = executor.submit(() -> run(other, environment, input));
             var a = first.get(45, TimeUnit.SECONDS);
             var b = second.get(45, TimeUnit.SECONDS);
-            assertTrue(a.exitCode() == 0 || b.exitCode() == 0, () -> a.log() + b.log());
-            assertTrue(a.exitCode() == 0 || a.exitCode() == 75, a.log());
-            assertTrue(b.exitCode() == 0 || b.exitCode() == 75, b.log());
-            if (a.exitCode() == 0 && b.exitCode() == 0) {
-                assertEquals(a.log(), b.log());
-            }
+            var results = List.of(a, b);
+            results.forEach(result -> assertTrue(result.exitCode() == 0 || result.exitCode() == 75, result.log()));
+            var successful = results.stream().filter(result -> result.exitCode() == 0)
+                    .map(AriApplicationIT.CommandResult::log).distinct().toList();
+            assertEquals(1, successful.size(), () -> a.log() + b.log());
             var retry = run(temp, environment, input);
             assertEquals(0, retry.exitCode(), retry.log());
-            assertEquals(a.exitCode() == 0 ? a.log() : b.log(), retry.log());
+            assertEquals(successful.getFirst(), retry.log());
         }
     }
 
