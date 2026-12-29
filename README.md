@@ -61,6 +61,24 @@ With Python 3 and the project Java and Maven versions on your path, install the 
         active_hooks="$(CDPATH= cd "$active_hooks" && pwd -P)"
     fi
     if [ "$active_hooks" != "$hook_dir" ]; then
+        if [ "$scope" = --local ]; then
+            if ! worktree_count="$(python3 -I -B -c '
+import subprocess
+try:
+    listing = subprocess.check_output(["git", "worktree", "list", "--porcelain", "-z"])
+except subprocess.CalledProcessError:
+    raise SystemExit(1)
+print(sum(field.startswith(b"worktree ") for field in listing.split(b"\0")))
+')"; then
+                printf '%s\n' 'Could not verify the registered worktrees. Shared hooks configuration was left alone.' >&2
+                exit 1
+            fi
+            if [ "$worktree_count" -ne 1 ]; then
+                printf '%s\n' 'Refusing to change shared core.hooksPath with multiple worktrees.' >&2
+                printf '%s\n' 'Review Git worktree configuration and migrate each worktree separately.' >&2
+                exit 1
+            fi
+        fi
         for hook in "$active_hooks"/*; do
             [ -f "$hook" ] && [ -x "$hook" ] || continue
             case "$hook" in
@@ -81,7 +99,9 @@ With Python 3 and the project Java and Maven versions on your path, install the 
     git --no-replace-objects cat-file blob "$reviewed" > "$bootstrap"
     chmod 755 "$bootstrap"
     mv "$bootstrap" "$destination"
-    git config "$scope" core.hooksPath "$hook_dir"
+    if [ "$active_hooks" != "$hook_dir" ]; then
+        git config "$scope" core.hooksPath "$hook_dir"
+    fi
     if [ "$(git rev-parse --path-format=absolute --git-path hooks)" != "$hook_dir" ]; then
         printf '%s\n' 'Git is still configured to use a different hooks directory. Check the effective core.hooksPath.' >&2
         exit 1
@@ -89,4 +109,4 @@ With Python 3 and the project Java and Maven versions on your path, install the 
 )
 ```
 
-The installer respects worktree-specific Git configuration when enabled. Otherwise the hooks setting is shared by the clone. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
+The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook suite and runs `mvn clean verify` against the snapshot’s POM and project configuration. Use the supported Java and Maven versions on your path. The hook skips personal Maven startup scripts and ambient Maven and JVM launcher options. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.

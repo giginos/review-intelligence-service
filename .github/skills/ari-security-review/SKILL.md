@@ -1,22 +1,26 @@
 ---
 name: ari-security-review
-description: Review ARI security controls before publishing changes to hooks, credential handling, staged verification, or build and container isolation. Trace the full affected workflow and validate findings against real tools.
+description: Review ARI security controls before publishing changes to hooks, credential handling, staged verification, or build and container isolation. Gather repository context and test invariants against the real consumers.
 license: MIT
 ---
 
 # ARI security review
 
-Use the approved spec and exact candidate diff to start an independent review. Read the actual caller and consumer on both sides of each changed boundary, including dependent PRs. When revisiting GitHub feedback, form findings from the code and spec first, then reconcile them with the review threads.
+[GitHub’s review documentation](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/code-review) describes gathering full repository context in addition to the proposed changes. Apply that approach locally before publication.
 
-## Trace the security control
+## Gather the complete context
 
-- Follow the same input from the enabled Git hook through the index, snapshot, scan, test runner and final build. For each stage, identify which code and configuration it trusts. Check what happens when the expected input, configuration or test evidence is absent.
-- Check alternate inputs documented by the installed version of the tool. Examples include checkout versus index, replacement objects, symlinks, parent-directory discovery, and environment or user configuration. Use benign fixtures and inspect effective behavior through the normal entry point.
-- For a credential scanner, inventory relevant private paths and conventional file formats from the approved toolchain. Check defaults, path handling, and diagnostics with synthetic values. For format-specific changes, compare accepted and rejected examples with the pinned runtime's parser. Include valid references and malformed or escaped values.
-- Check adjacent paths that share the control. If a standalone hook uses Maven and a dependent slice uses Compose, verify the boundary in both and test cleanup and failure reporting.
+- Record the base and candidate commit IDs. Read the full PR diff against its base and the complete changed files. Follow calls into unchanged readers, launchers, configuration, defaults, specs, and test fixtures. Include affected dependent stack PRs.
+- Give an independent reviewer the exact candidate and the governing specs. Let them form findings from the code first, then reconcile those findings with existing review threads.
 
-## Verify findings and publication readiness
+## Challenge each security boundary
 
-For each finding, identify the code path, effect on the spec, and evidence. Prioritize a verified bypass, sensitive data exposure, or unchecked execution over a speculative edge case. Prefer minimal defensive changes with a failing regression before the fix and a passing run afterward.
+- Write down the expected invariant at each step from input to outcome. Check both the intended path and alternate sources of the same input. Examples include the index versus the checkout, replacement objects, aliases, parent-directory discovery, and shared versus worktree-specific Git configuration.
+- Compare the control with the actual consumer. Check how the pinned runtime interprets equivalent inputs after decoding, escaping, parsing, or configuration precedence. For a credential scanner, cover the relevant toolchain’s private paths, alternate filenames, and valid representations. Use synthetic values and verify diagnostics omit their contents.
+- Check normal success, a realistic rejection and any adjacent caller that shares the behavior. When a defect is reproduced, name the failed invariant and use the same test to check sibling formats and entry points before choosing the fix.
 
-Before publication, run the complete local verification for each affected slice and request an independent review of the final candidate and the stated trust boundaries. Scan the immutable outgoing commits for sensitive content and push the verified head SHA. Record the exact revision, passed checks, unresolved findings, and any verification gap. Reply to relevant review threads with concrete evidence when authorized. See [engineering quality](../../../specs/non-functional-constraints/engineering-quality.md) and [repository workflow](../../../AGENTS.md).
+## Gate publication on evidence
+
+Reproduce actionable findings before patching and verify them afterward through the normal entry point. Record file, effect, evidence, and severity. Resolve verified high-impact findings before pushing. If the code changes after review, repeat verification on the final revision.
+
+Scan the complete tree of each immutable outgoing commit, run full verification on every affected candidate head, and publish those verified SHAs. Record the revision, checks and verification gaps. Request GitHub Copilot after the local review passes. See [engineering quality](../../../specs/non-functional-constraints/engineering-quality.md) and [repository workflow](../../../AGENTS.md).

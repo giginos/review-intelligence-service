@@ -360,6 +360,67 @@ wait
         self.assertEqual((self.repo / ".git" / "ari-hooks").resolve(),
                          Path(self.git("config", "--get", "core.hooksPath").decode().strip()))
 
+    def test_installer_refuses_a_shared_migration_when_a_linked_worktree_exists(self):
+        self.stage_reviewed_hook()
+        self.git("config", "--local", "core.hooksPath", "local hooks")
+        linked = self.repo.parent / "linked\nworktree checkout"
+        self.git("worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
+        active = linked / "local hooks"
+        active.mkdir()
+        sibling_hook = active / "pre-push"
+        sibling_hook.write_text("#!/bin/sh\nexit 0\n")
+        sibling_hook.chmod(0o755)
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("multiple worktrees", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertEqual(active.resolve(), Path(self.git(
+            "-C", str(linked), "rev-parse", "--path-format=absolute", "--git-path", "hooks"
+        ).decode().strip()))
+        self.assertTrue(os.access(sibling_hook, os.X_OK))
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+
+    def test_installer_does_not_change_shared_config_if_worktree_listing_fails(self):
+        self.stage_reviewed_hook()
+        self.git("config", "--local", "core.hooksPath", "local hooks")
+        tools = self.repo.parent / "simulated tools"
+        tools.mkdir()
+        git_shim = tools / "git"
+        git_shim.write_text("""#!/bin/sh
+if [ "$1" = worktree ] && [ "$2" = list ]; then
+    exit 2
+fi
+exec "$ARI_TEST_GIT" "$@"
+""")
+        git_shim.chmod(0o755)
+        env = dict(self.git_env, ARI_TEST_GIT=shutil.which("git"),
+                   PATH=str(tools) + os.pathsep + self.git_env["PATH"])
+
+        result = self.run_installer(env=env)
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("Could not verify the registered worktrees", result.stderr)
+        self.assertEqual(b"local hooks", self.git("config", "--get", "core.hooksPath").strip())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+
+    def test_installer_upgrades_an_already_selected_shared_hook_without_a_config_write(self):
+        self.stage_reviewed_hook()
+        first = self.run_installer()
+        self.assertEqual(0, first.returncode, first.stderr)
+        linked = self.repo.parent / "linked checkout"
+        self.git("worktree", "add", "--quiet", "--detach", str(linked), "HEAD")
+        config_lock = self.repo / ".git" / "config.lock"
+        config_lock.touch()
+        try:
+            upgrade = self.run_installer(checkout=linked)
+        finally:
+            config_lock.unlink()
+        self.assertEqual(0, upgrade.returncode, upgrade.stderr)
+
     def test_installer_updates_only_the_linked_worktree_hooks_path(self):
         self.stage_reviewed_hook()
         self.git("config", "--local", "core.hooksPath", "shared hooks")

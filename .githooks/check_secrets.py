@@ -1,8 +1,11 @@
+import codecs
+from collections import Counter
 import json
 import os
 from pathlib import Path
 import re
 import sys
+from xml.parsers import expat
 
 
 LOCAL_DIRECTORIES = {".aws", ".gnupg", ".idea", ".m2", ".ssh"}
@@ -33,6 +36,8 @@ JSON_SCALAR = r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|
 JSON_PAIR = re.compile(rf"({JSON_STRING})\s*:\s*({JSON_STRING}|(?:{JSON_SCALAR})(?=\s*[,}}]))|{JSON_STRING}")
 CREDENTIAL_KEY = re.compile(KEY, re.IGNORECASE)
 XML_ASSIGNMENT = re.compile(r"<(password|privateKey|passphrase|accessToken|apiToken|apiKey)>\s*([^<]*)</\1>", re.IGNORECASE)
+XML_ENCODING = re.compile(rb"""^<\?xml\s+[^?]*\bencoding\s*=\s*(["'])([A-Za-z][A-Za-z0-9._-]*)\1""")
+XML_CREDENTIAL_TAGS = {"password", "privatekey", "passphrase", "accesstoken", "apitoken", "apikey"}
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
@@ -62,36 +67,80 @@ def decode_property(text):
     return PROPERTIES_ESCAPE.sub(decode, text)
 
 
-def property_lines(lines):
+def matching_patterns(*texts):
+    for label, pattern in PATTERNS.items():
+        if any(pattern.search(text) for text in texts):
+            yield label
+
+
+def property_records(lines):
     first_line = 0
     pieces = []
     for number, line in enumerate(lines, start=1):
-        line = line.lstrip(PROPERTIES_WHITESPACE)
+        segment = line.lstrip(PROPERTIES_WHITESPACE)
         if not pieces:
-            if not line or line.startswith(("#", "!")):
+            if not segment or segment.startswith(("#", "!")):
+                yield number, None, [line]
                 continue
             first_line = number
-        if PROPERTIES_CONTINUATION.search(line):
-            if len(line) > 1:
-                pieces.append(line[:-1])
+        if PROPERTIES_CONTINUATION.search(segment):
+            if len(segment) > 1:
+                pieces.append(segment[:-1])
             continue
-        pieces.append(line)
-        yield first_line, "".join(pieces)
+        pieces.append(segment)
+        yield first_line, "".join(pieces), lines[first_line - 1:number]
         pieces.clear()
     if pieces:
-        yield first_line, "".join(pieces)
+        yield first_line, "".join(pieces), lines[first_line - 1:]
 
 
 def properties_findings(lines):
-    for number, line in property_lines(lines):
-        raw_key, raw_value = PROPERTIES_FIELD.fullmatch(line).groups()
+    for number, entry, physical_lines in property_records(lines):
+        if entry is None:
+            for label in matching_patterns(*physical_lines):
+                yield number, label
+            continue
+
+        raw_key, raw_value = PROPERTIES_FIELD.fullmatch(entry).groups()
         try:
             key, value = decode_property(raw_key), decode_property(raw_value)
         except ValueError:
+            for label in matching_patterns(*physical_lines):
+                yield number, label
             yield number, "malformed Java properties escape"
             continue
+
+        # The physical lines and Java's decoded fields describe one logical entry.
+        for label in matching_patterns(*physical_lines, key, value):
+            yield number, label
         if CREDENTIAL_KEY.fullmatch(key) and value and not ENV_REFERENCE.fullmatch(value):
             yield number, "literal credential value"
+
+
+def decode_contents(data, suffix):
+    # Check longer signatures first. UTF-32LE's BOM begins with the UTF-16LE BOM.
+    signatures = (
+        ((codecs.BOM_UTF32_BE, codecs.BOM_UTF32_LE), "utf-32"),
+        ((codecs.BOM_UTF16_BE, codecs.BOM_UTF16_LE), "utf-16"),
+        (codecs.BOM_UTF8, "utf-8-sig"),
+        (b"\x00\x00\x00<", "utf-32-be"),
+        (b"<\x00\x00\x00", "utf-32-le"),
+        (b"\x00<\x00", "utf-16-be"),
+        (b"<\x00", "utf-16-le"),
+    )
+    for signature, encoding in signatures:
+        if data.startswith(signature):
+            return data.decode(encoding)
+    declaration = XML_ENCODING.match(data)
+    if declaration:
+        text = data.decode(declaration[2].decode("ascii"))
+        if not text.startswith("<?xml"):
+            raise UnicodeError("XML declaration does not match the file encoding")
+        return text
+    if suffix == ".xml":
+        return data.decode("utf-8")
+    errors = "surrogateescape" if suffix == ".properties" else "ignore"
+    return data.decode("utf-8", errors=errors)
 
 
 def with_line_numbers(contents, matches):
@@ -101,6 +150,59 @@ def with_line_numbers(contents, matches):
         number += contents.count("\n", previous, match.start())
         previous = match.start()
         yield number, match
+
+
+class XmlDocumentType(Exception):
+    pass
+
+
+def xml_findings(contents, suffix):
+    literals = Counter(number for number, match in with_line_numbers(contents, XML_ASSIGNMENT.finditer(contents))
+                       if is_literal(match[2]))
+    start = contents.lstrip()
+    if start.startswith("<"):
+        parser = expat.ParserCreate(namespace_separator="}")
+        fields = []
+        parsed_literals = Counter()
+
+        def start_element(name, _attributes):
+            tag = name.rsplit("}", 1)[-1].casefold()
+            fields.append((parser.CurrentLineNumber, []) if tag in XML_CREDENTIAL_TAGS else None)
+
+        def characters(text):
+            if fields and fields[-1] is not None:
+                fields[-1][1].append(text)
+
+        def end_element(_name):
+            field = fields.pop()
+            if field and is_literal("".join(field[1])):
+                parsed_literals[field[0]] += 1
+
+        def reject_document_type(name, *_details):
+            raise XmlDocumentType(name)
+
+        parser.StartElementHandler = start_element
+        parser.CharacterDataHandler = characters
+        parser.EndElementHandler = end_element
+        # The scanner checks document text locally and does not expand declared entities.
+        parser.StartDoctypeDeclHandler = reject_document_type
+        xml_file = suffix == ".xml" or start.startswith("<?xml")
+        try:
+            parser.Parse(contents, True)
+        except XmlDocumentType as error:
+            if xml_file or error.args[0].casefold() in {"project", "settings"}:
+                yield parser.CurrentLineNumber, "XML document type declaration"
+                return
+        except expat.ExpatError as error:
+            if xml_file:
+                yield error.lineno, "malformed XML"
+                return
+        else:
+            # Keep raw findings in comments and text, and avoid re-reporting parsed elements.
+            literals |= parsed_literals
+
+    for number in sorted(literals.elements()):
+        yield number, "literal credential value"
 
 
 def json_literals(contents):
@@ -139,9 +241,8 @@ def scan(root):
         source = path
         if symlink:
             target = os.readlink(path)
-            for label, pattern in PATTERNS.items():
-                if pattern.search(target):
-                    yield f"{name}:1: {label}"
+            for label in matching_patterns(target):
+                yield f"{name}:1: {label}"
             try:
                 source = path.resolve(strict=True)
                 source.relative_to(root)
@@ -149,15 +250,19 @@ def scan(root):
                 continue
         if not source.is_file():
             continue
-        encoding_errors = "surrogateescape" if suffix == ".properties" else "ignore"
-        contents = source.read_bytes().decode("utf-8", errors=encoding_errors)
+        try:
+            contents = decode_contents(source.read_bytes(), suffix)
+        except (UnicodeError, LookupError):
+            yield f"{name}:1: malformed Unicode text"
+            continue
         contents = contents.replace("\r\n", "\n").replace("\r", "\n")
         lines = contents.split("\n")
         for number, line in enumerate(lines, start=1):
-            for label, pattern in PATTERNS.items():
-                if pattern.search(line):
-                    yield f"{name}:{number}: {label}"
-            if suffix in {".json", ".properties"}:
+            if suffix == ".properties":
+                continue
+            for label in matching_patterns(line):
+                yield f"{name}:{number}: {label}"
+            if suffix == ".json":
                 continue
             assignment = ASSIGNMENT.fullmatch(line)
             if assignment:
@@ -176,9 +281,8 @@ def scan(root):
             for number, finding in properties_findings(lines):
                 yield f"{name}:{number}: {finding}"
 
-        for number, match in with_line_numbers(contents, XML_ASSIGNMENT.finditer(contents)):
-            if is_literal(match[2]):
-                yield f"{name}:{number}: literal credential value"
+        for number, finding in xml_findings(contents, suffix):
+            yield f"{name}:{number}: {finding}"
 
 
 if __name__ == "__main__":

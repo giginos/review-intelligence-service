@@ -1,10 +1,11 @@
+import codecs
 import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 
-from check_secrets import property_lines, scan
+from check_secrets import property_records, scan
 
 
 class CheckSecretsTest(unittest.TestCase):
@@ -105,6 +106,113 @@ class CheckSecretsTest(unittest.TestCase):
             ".ssh: local configuration or key file",
         ], list(scan(self.root)))
 
+    def test_properties_reports_patterns_once_at_the_start_of_the_logical_entry(self):
+        slash = chr(92)
+        token = "gh" + "p_" + ("t" * 36)
+        prefix = "https:" + "/" * 2
+        endpoint = prefix + "fixture-user:" + "fixture-value" + "@example.invalid"
+        self.write("settings.properties", "\r\n".join([
+            "# Fixture token " + token,
+            "remote=https:" + slash + "u002f" + slash + "u002f" + "fixture-user:" + slash,
+            "  fixture-value@example.invalid",
+            "serial=" + slash,
+            "  " + token,
+            "encoding=" + slash + "u0067" + token[1:12] + slash,
+            "  " + token[12:],
+            "label=" + endpoint,
+            "encoded=" + slash + "u0067" + token[1:],
+        ]))
+        findings = list(scan(self.root))
+        self.assertEqual([
+            "settings.properties:1: token pattern",
+            "settings.properties:2: URL credentials",
+            "settings.properties:4: token pattern",
+            "settings.properties:6: token pattern",
+            "settings.properties:8: URL credentials",
+            "settings.properties:9: token pattern",
+        ], findings)
+        self.assertNotIn(token, "\n".join(findings))
+        self.assertNotIn(endpoint, "\n".join(findings))
+
+    def test_checks_unicode_xml_using_bom_and_markup_signatures(self):
+        field = "password"
+        sample = "fixture-value"
+        cases = (
+            ("utf-16-le", codecs.BOM_UTF16_LE, "UTF-16"),
+            ("utf-16-be", codecs.BOM_UTF16_BE, "UTF-16"),
+            ("utf-16-le", b"", "UTF-16LE"),
+            ("utf-16-be", b"", "UTF-16BE"),
+            ("utf-32-le", codecs.BOM_UTF32_LE, "UTF-32"),
+            ("utf-32-be", b"", "UTF-32BE"),
+        )
+        for codec, bom, encoding in cases:
+            with self.subTest(codec=codec, bom=bool(bom)):
+                xml = (f'<?xml version="1.0" encoding="{encoding}"?>\r\n'
+                       f"<settings>\r\n  <{field}>{sample}</{field}>\r\n</settings>")
+                # Maven's alternate settings path does not require the XML suffix.
+                for filename in ("settings.config", "settings.properties"):
+                    (self.root / filename).write_bytes(bom + xml.encode(codec))
+                self.assertEqual([
+                    "settings.config:3: literal credential value",
+                    "settings.properties:3: literal credential value",
+                ], list(scan(self.root)))
+
+    def test_xml_reads_credentials_as_an_xml_reader_does(self):
+        field = "password"
+        xml = "\n".join([
+            "<!-- Maven settings with an alternate filename -->",
+            "<settings>",
+            f"  <{field} ><![CDATA[fixture&sample]]></{field}>",
+            f"  <{field}>{chr(36)}{{REFERENCE}}</{field}>",
+            f"  <{field}>&#x66;ixture-value</{field}>",
+            "</settings>",
+        ])
+        self.write("settings.config", xml)
+        self.assertEqual([
+            "settings.config:3: literal credential value",
+            "settings.config:5: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_xml_preserves_raw_findings_in_comments_and_text(self):
+        field = "password"
+        value = "fixture-value"
+        self.write("settings.xml", f"""<settings>
+  <!-- <{field}>{value}</{field}> -->
+  <description><![CDATA[<{field}>{value}</{field}>]]></description>
+  <{field}>{value}</{field}>
+</settings>""")
+        self.assertEqual([
+            "settings.xml:2: literal credential value",
+            "settings.xml:3: literal credential value",
+            "settings.xml:4: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_xml_honors_an_ascii_compatible_declared_encoding(self):
+        field = "password"
+        xml = f'<?xml version="1.0" encoding="ISO-8859-1"?>\n<settings><{field}>é</{field}></settings>'
+        for filename in ("settings.xml", "maven-settings"):
+            (self.root / filename).write_bytes(xml.encode("iso-8859-1"))
+        self.assertEqual([
+            "maven-settings:2: literal credential value",
+            "settings.xml:2: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_xml_reports_document_types_without_expanding_entities(self):
+        xml = "<!DOCTYPE settings [<!ENTITY fixture 'fixture-value'>]>\n<settings/>"
+        self.write("settings.config", xml)
+        self.assertEqual(["settings.config:1: XML document type declaration"], list(scan(self.root)))
+
+    def test_blocks_malformed_recognized_unicode_without_showing_content(self):
+        fixtures = (
+            codecs.BOM_UTF16_BE + b"\x00<\x00",
+            codecs.BOM_UTF8 + b"<\xff",
+            b'<?xml version="1.0" encoding="UTF-16LE"?><settings/>',
+        )
+        for data in fixtures:
+            with self.subTest(prefix=data[:4]):
+                (self.root / "settings.xml").write_bytes(data)
+                self.assertEqual(["settings.xml:1: malformed Unicode text"], list(scan(self.root)))
+
     def test_properties_supports_whitespace_separators(self):
         key = "spring.datasource.password"
         self.write("application.properties", f"{key} \t fixture-value\n{key} \t ${{DB_PASSWORD}}\r{key}\ffixture-value\r\n")
@@ -202,7 +310,8 @@ class CheckSecretsTest(unittest.TestCase):
     def test_properties_ignores_blank_or_comment_lines_without_a_pending_field(self):
         slash = chr(92)
         lines = [slash, "# comment", slash, "! comment", slash, "", "field=value"]
-        self.assertEqual([(7, "field=value")], list(property_lines(lines)))
+        fields = [(number, field) for number, field, _ in property_records(lines) if field is not None]
+        self.assertEqual([(7, "field=value")], fields)
 
     def test_properties_preserves_non_utf8_credential_bytes(self):
         field = b"db.pass" + b"word"
