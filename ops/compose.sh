@@ -47,7 +47,7 @@ start_postgres() {
 cleanup_test_project() {
     result=$?
     trap - EXIT
-    if ! compose down --volumes --remove-orphans >&2 && [ "$result" -eq 0 ]; then
+    if ! compose down --volumes --remove-orphans --rmi local >&2 && [ "$result" -eq 0 ]; then
         result=1
     fi
     rm -rf "$test_directory"

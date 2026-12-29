@@ -27,7 +27,7 @@ The generated database credential lives under the ignored `.ari-local/` director
 make integration-test
 ```
 
-The target creates a unique Compose project and a temporary database credential for each run. It starts and waits for PostgreSQL, confirms a password-authenticated connection, then runs `mvn clean verify` in the Maven/Corretto container. That runs the unit suite, the packaged CLI integration suite, and the unit-only line coverage gate. The exit code reflects the verification result. The target removes its temporary project and data volume on both success and failure and does not touch the persistent local database.
+The target creates a unique Compose project and a temporary database credential for each run. It starts and waits for PostgreSQL, confirms a password-authenticated connection, then runs `mvn clean verify` in the Maven/Corretto container. That runs the unit suite, the packaged CLI integration suite, and the unit-only line coverage gate. The exit code reflects the verification result. The target removes its temporary project, data volume, and project-built test images on both success and failure and does not touch the persistent local database.
 
 The current Java integration tests exercise the packaged CLI. Database repository and migration tests are planned for P2 and will use the same Docker workflow.
 

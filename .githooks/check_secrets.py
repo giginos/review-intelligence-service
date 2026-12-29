@@ -1,10 +1,13 @@
+import ast
 import codecs
 from collections import Counter
+from io import StringIO
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import tokenize
 from xml.parsers import expat
 
 
@@ -26,7 +29,14 @@ PATTERNS = {
 CREDENTIAL_TERM = r"password|pgpassword|passwd|passphrase|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token"
 KEY = rf"[\w.-]*(?:{CREDENTIAL_TERM})[\w.-]*"
 ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+)?['"]?({KEY})['"]?\s*([:=])\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
-CODE_ASSIGNMENT = re.compile(rf"""\b{KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
+CODE_STRING = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60)"""
+CODE_NUMBER = r"[+-]?(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-9_]+)?)(?![\w.])"
+CODE_ASSIGNMENT = re.compile(
+    rf"""(?<![\w.-])(?:{KEY}|'{KEY}'|"{KEY}")\s*"""
+    rf"""(?::\s*[\w.[\]<>?, |&]+\s*=|[:=](?!=))\s*"""
+    rf"""(?:\(\s*)*({CODE_STRING}|{CODE_NUMBER})""",
+    re.IGNORECASE,
+)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
 PROPERTIES_WHITESPACE = " \t\f"
 PROPERTIES_FIELD = re.compile(r"((?:\\.|[^\\=: \t\f])*)[ \t\f]*[=:]?[ \t\f]*(.*)\Z")
@@ -45,7 +55,7 @@ ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
 COMPOSE_SECRET_PATH = re.compile(r"/run/secrets/[a-zA-Z0-9_.-]+")
-SECRET_FILE_COMMAND = re.compile(r"""\$\(cat ["']?\$[A-Z_][A-Z_0-9]*_FILE["']?\)""")
+SECRET_FILE_COMMAND = re.compile(r"""\$\(cat (?:\$[A-Z_][A-Z_0-9]*_FILE|"\$[A-Z_][A-Z_0-9]*_FILE")\)""")
 CODE_SUFFIXES = {".java", ".js", ".kt", ".py", ".ts"}
 YAML_LIST_PREFIX = re.compile(r"^ *(?:-[ \t]+)+")
 YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<mapping>:(?=[ \t]|$))|(?P<comment>(?<!\S)#)""")
@@ -90,10 +100,83 @@ def is_literal_assignment(key, value, suffix, shell):
             and COMPOSE_SECRET_PATH.fullmatch(value.strip("'\x22"))):
         return False
     if shell:
+        if value.startswith("'") and value.endswith("'"):
+            return bool(value[1:-1])
         expanded = value[1:-1] if value.startswith('"') and value.endswith('"') else value
         if SECRET_FILE_COMMAND.fullmatch(expanded):
             return False
     return is_literal(value)
+
+
+def is_source_text_literal(text):
+    return bool(text) and ENV_REFERENCE.fullmatch(text) is None
+
+
+def is_code_literal(value):
+    if value[0] == chr(96) and re.search(r"(?<!\\)\$\{", value):
+        return False
+    if value[0] in ("'", '"', chr(96)):
+        return is_source_text_literal(value[1:-1])
+    return True
+
+
+def python_target_name(target):
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute):
+        return target.attr
+    if isinstance(target, ast.Subscript):
+        target = target.slice
+        if isinstance(target, ast.Index):
+            target = target.value
+    if isinstance(target, ast.Constant) and isinstance(target.value, str):
+        return target.value
+    return ""
+
+
+def is_python_literal(value):
+    if isinstance(value, ast.Constant):
+        if isinstance(value.value, str):
+            return is_source_text_literal(value.value)
+        if isinstance(value.value, bytes):
+            return bool(value.value)
+        return isinstance(value.value, (int, float, complex))
+    if isinstance(value, ast.UnaryOp) and isinstance(value.op, (ast.UAdd, ast.USub)):
+        return isinstance(value.operand, ast.Constant) and is_python_literal(value.operand)
+    if isinstance(value, (ast.BinOp, ast.JoinedStr)):
+        parts = list(ast.walk(value))
+        return all(isinstance(part, (ast.BinOp, ast.Add, ast.JoinedStr, ast.Constant)) for part in parts) and any(
+            isinstance(part, ast.Constant) and is_python_literal(part) for part in parts
+        )
+    return False
+
+
+def python_credential_lines(contents):
+    try:
+        tree = ast.parse(contents)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+
+    findings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            bindings = ((python_target_name(target), target.lineno, node.value) for target in node.targets)
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+            bindings = ((python_target_name(node.target), node.lineno, node.value),)
+        elif isinstance(node, ast.Dict):
+            bindings = ((python_target_name(key), key.lineno, value)
+                        for key, value in zip(node.keys, node.values) if isinstance(key, ast.Constant))
+        elif isinstance(node, ast.keyword):
+            bindings = ((node.arg or "", node.lineno, node.value),)
+        else:
+            continue
+        for key, line, value in bindings:
+            if CREDENTIAL_KEY.fullmatch(key) and is_python_literal(value):
+                findings.add(line)
+    for token in tokenize.generate_tokens(StringIO(contents).readline):
+        if token.type == tokenize.COMMENT and any(is_code_literal(match[1]) for match in CODE_ASSIGNMENT.finditer(token.string)):
+            findings.add(token.start[0])
+    return findings
 
 
 def decode_property(text):
@@ -311,6 +394,7 @@ def scan(root):
         shell = suffix == ".sh" or contents.startswith("#!/bin/sh")
         config = suffix not in CODE_SUFFIXES or shell
         yaml = suffix in {".yaml", ".yml"}
+        python_findings = python_credential_lines(contents) if suffix == ".py" else None
         for number, line in enumerate(lines, start=1):
             if suffix == ".properties":
                 continue
@@ -332,8 +416,10 @@ def scan(root):
                 if yaml and yaml_has_indented_scalar(lines, number, line if separator == "=" else key_line):
                     yield f"{name}:{number}: multiline YAML credential value"
                     continue
-            code_assignment = CODE_ASSIGNMENT.search(line) if suffix in CODE_SUFFIXES else None
-            if ((code_assignment and is_literal(code_assignment[2]))
+            code_literal = python_findings is None and suffix in CODE_SUFFIXES and any(
+                is_code_literal(match[1]) for match in CODE_ASSIGNMENT.finditer(line)
+            )
+            if (number in (python_findings or ()) or code_literal
                     or any(is_literal(match[1]) for match in JSON_ASSIGNMENT.finditer(line))):
                 yield f"{name}:{number}: literal credential value"
 

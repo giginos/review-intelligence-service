@@ -157,6 +157,64 @@ class CheckSecretsTest(unittest.TestCase):
         self.write("config.py", "password " + '= "fixture-value"\n')
         self.assertIn("literal credential", list(scan(self.root))[0])
 
+    def test_detects_python_source_credentials_without_flagging_computed_values(self):
+        field = "pass" + "word"
+        source = [
+            f'{field} = r"synthetic-value"',
+            f'{field} = """synthetic-value"""',
+            f'{field}: str = ("synthetic-value")',
+            f'{field} = 123456',
+            f"settings = {{'{field}': 'synthetic-value'}}",
+            f'{field} = ""; api_' + 'key = "synthetic-value"',
+            f'{field} = "${{ARI_TOKEN}}"; api_' + 'key = "synthetic-value"',
+            f'{field} = "synthetic-" + "value"',
+            f'{field} = read_from_environment()',
+            f"settings = {{'{field}': read_from_environment()}}",
+            f'{field} = "prefix-" + read_from_environment()',
+            f'# {field} = "synthetic-comment"',
+        ]
+        self.write("config.py", "\n".join(source))
+        findings = list(scan(self.root))
+        self.assertEqual([f"config.py:{line}: literal credential value" for line in [*range(1, 9), 12]], findings)
+        self.assertNotIn("synthetic-value", "\n".join(findings))
+
+    def test_detects_literals_in_other_source_and_text_formats(self):
+        field = "pass" + "word"
+        self.write("config.js", f'const settings = {{ {field}: "synthetic-value" }};')
+        self.write("config.ts", f'let {field}: string = "synthetic-value";')
+        self.write("Config.java", f'String {field} = ""; String api' + 'Key = "synthetic-value";')
+        self.write("Config.kt", f'val {field} = 123456')
+        self.write("settings.txt", f"{field}=synthetic-value")
+        self.write("local-script", f"#!/usr/bin/env bash\n{field}=synthetic-value\n")
+        self.write("safe.js", f"const {field} = process.env.ARI_TOKEN;")
+        self.assertEqual([
+            "Config.java:1: literal credential value",
+            "Config.kt:1: literal credential value",
+            "config.js:1: literal credential value",
+            "config.ts:1: literal credential value",
+            "local-script:2: literal credential value",
+            "settings.txt:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_shell_secret_file_exemption_requires_expansion_of_the_variable(self):
+        field = "PG" + "PASSWORD"
+        reference = "$" + "POSTGRES_PASSWORD_FILE"
+        expanded = f'$(cat "{reference}")'
+        unquoted = f"$(cat {reference})"
+        fixed_file_name = f"$(cat '{reference}')"
+        self.write("ops.sh", "\n".join([
+            f"{field}={expanded}",
+            f"{field}={unquoted}",
+            f"{field}={fixed_file_name}",
+            f"{field}='{expanded}'",
+            f"{field}='$" + "{ARI_TOKEN}'",
+        ]))
+        self.assertEqual([
+            "ops.sh:3: literal credential value",
+            "ops.sh:4: literal credential value",
+            "ops.sh:5: literal credential value",
+        ], list(scan(self.root)))
+
     def test_rejects_private_keys_and_local_configuration_files(self):
         self.write("notes.txt", "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n")
         self.write("fixtures/.env", "MODE=local\n")

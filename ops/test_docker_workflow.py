@@ -81,7 +81,7 @@ class DockerWorkflowTest(unittest.TestCase):
         self.assertEqual(["up", "exec", "run", "down"], [call[0][len(prefix)] for call in calls])
         self.assertTrue(all(call[0][:len(prefix)] == prefix for call in calls))
         self.assertTrue(all(call[0][2] == project and call[2] for call in calls))
-        self.assertIn("--volumes", calls[-1][0])
+        self.assertEqual(["down", "--volumes", "--remove-orphans", "--rmi", "local"], calls[-1][0][len(prefix):])
         self.assertFalse(Path(calls[0][1]).exists())
         self.assertEqual([], list((self.root / ".ari-local").iterdir()))
 
