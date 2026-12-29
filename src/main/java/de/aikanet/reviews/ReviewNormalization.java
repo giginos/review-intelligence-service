@@ -29,7 +29,7 @@ final class ReviewNormalization {
             "(?iu)(?<!" + EMAIL_ATOM + ")(?:\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){1,62}\"|"
             + EMAIL_ATOM + "{1,64})@(?:" + IP_DOMAIN + "|" + DNS_DOMAIN + ")");
     private static final Pattern TEXT_DATE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
+            "(?<![\\p{L}\\p{N}-])(?<!\\+\\d{0,3}\\h{0,3})" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
     private static final Pattern PHONE = Pattern.compile(
             "(?<![\\p{L}\\p{N}])(?:\\(\\d{2,5}\\)[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
             + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
