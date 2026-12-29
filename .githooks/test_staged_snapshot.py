@@ -537,18 +537,23 @@ done
 """)
 
     def test_installed_hook_keeps_snapshot_for_worker_after_verifier_exits(self):
-        self.assert_hook_waits_for_cleanup("""
+        state = self.assert_hook_waits_for_cleanup("""
 leader=$$
 trap 'exit 143' TERM
 (
     cleanup() {
         attempt=0
-        while kill -0 "$leader" 2>/dev/null && [ "$attempt" -lt 100 ]; do
+        while [ "$attempt" -lt 100 ]; do
+            state=$(ps -p "$leader" -o stat=) || exit 1
+            case "$state" in
+                *Z*) break ;;
+            esac
             sleep 0.05
             attempt=$((attempt + 1))
         done
+        [ "$attempt" -lt 100 ] || exit 1
         sleep 0.2
-        test -d "$PWD" && touch "$ARI_TEST_CLEANED"
+        test -d "$PWD" && printf '%s\n' "$state" > "$ARI_TEST_CLEANED"
         exit 143
     }
     trap cleanup TERM
@@ -561,6 +566,7 @@ trap 'exit 143' TERM
 ) &
 wait
 """)
+        self.assertTrue(state.lstrip().startswith("Z"), state)
 
     def assert_hook_waits_for_cleanup(self, script):
         hooks = self.repo / ".githooks"
@@ -589,6 +595,7 @@ wait
                     process.kill()
         self.assertTrue(cleaned.exists(), "The fixture build did not finish its cleanup.")
         self.assertFalse(snapshot.exists())
+        return cleaned.read_text()
 
     def stage_reviewed_hook(self):
         source = self.repo / ".githooks"

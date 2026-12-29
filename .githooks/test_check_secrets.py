@@ -81,6 +81,29 @@ class CheckSecretsTest(unittest.TestCase):
         ], findings)
         self.assertNotIn("synthetic", "\n".join(findings))
 
+    def test_scans_yaml_credential_keys_at_the_start_of_list_items(self):
+        self.write("application.yml", "\n".join([
+            "accounts:",
+            "  - password: synthetic-inline",
+            "  - api-key:",
+            "      synthetic-indented",
+            "  - auth-token:",
+            "    label: public",
+            "  - access-token: ${ARI_TOKEN}",
+            "    label: public",
+            "environment:",
+            "  - API_TOKEN=${ARI_TOKEN}",
+            "    synthetic-continuation",
+        ]))
+        self.write("notes.txt", "- password: synthetic-inline")
+        findings = list(scan(self.root))
+        self.assertEqual([
+            "application.yml:2: literal credential value",
+            "application.yml:3: multiline YAML credential value",
+            "application.yml:10: multiline YAML credential value",
+        ], findings)
+        self.assertNotIn("synthetic", "\n".join(findings))
+
     def test_detects_each_literal_xml_element_and_reports_its_start_line(self):
         value = "fixture-value"
         field_one = "password"

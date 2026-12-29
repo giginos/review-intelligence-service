@@ -25,7 +25,7 @@ PATTERNS = {
 }
 CREDENTIAL_TERM = r"password|pgpassword|passwd|passphrase|secret|api[-_]?(?:key|token)|access[-_]?token|client[-_]?secret|auth[-_]?token"
 KEY = rf"[\w.-]*(?:{CREDENTIAL_TERM})[\w.-]*"
-ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+|-\s+)?['"]?({KEY})['"]?\s*[:=]\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
+ASSIGNMENT = re.compile(rf"""^\s*(?:export\s+)?['"]?({KEY})['"]?\s*([:=])\s*(.*?)\s*,?\s*$""", re.IGNORECASE)
 CODE_ASSIGNMENT = re.compile(rf"""\b{KEY}\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
 JSON_ASSIGNMENT = re.compile(rf'"{KEY}"\s*:\s*("(?:\\.|[^"\\])*")', re.IGNORECASE)
 PROPERTIES_WHITESPACE = " \t\f"
@@ -47,6 +47,7 @@ ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 COMPOSE_SECRET_PATH = re.compile(r"/run/secrets/[a-zA-Z0-9_.-]+")
 SECRET_FILE_COMMAND = re.compile(r"""\$\(cat ["']?\$[A-Z_][A-Z_0-9]*_FILE["']?\)""")
 CODE_SUFFIXES = {".java", ".js", ".kt", ".py", ".ts"}
+YAML_LIST_PREFIX = re.compile(r"^ *(?:-[ \t]+)+")
 YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<mapping>:(?=[ \t]|$))|(?P<comment>(?<!\S)#)""")
 
 
@@ -309,6 +310,7 @@ def scan(root):
         raw_patterns = set()
         shell = suffix == ".sh" or contents.startswith("#!/bin/sh")
         config = suffix not in CODE_SUFFIXES or shell
+        yaml = suffix in {".yaml", ".yml"}
         for number, line in enumerate(lines, start=1):
             if suffix == ".properties":
                 continue
@@ -317,15 +319,17 @@ def scan(root):
                 yield f"{name}:{number}: {label}"
             if suffix == ".json":
                 continue
-            assignment = ASSIGNMENT.fullmatch(line) if config else None
+            key_line = YAML_LIST_PREFIX.sub(lambda prefix: " " * prefix.end(), line) if yaml else line
+            assignment = ASSIGNMENT.fullmatch(key_line) if config else None
             if assignment:
-                key, value = assignment.groups()
-                if suffix in {".yaml", ".yml"}:
+                key, separator, value = assignment.groups()
+                if yaml:
                     value = yaml_value(value)
                 if is_literal_assignment(key, value, suffix, shell):
                     yield f"{name}:{number}: literal credential value"
                     continue
-                if suffix in {".yaml", ".yml"} and yaml_has_indented_scalar(lines, number, line):
+                # Equals-form list strings continue at sequence indentation. Mapping values use the key column.
+                if yaml and yaml_has_indented_scalar(lines, number, line if separator == "=" else key_line):
                     yield f"{name}:{number}: multiline YAML credential value"
                     continue
             code_assignment = CODE_ASSIGNMENT.search(line) if suffix in CODE_SUFFIXES else None
