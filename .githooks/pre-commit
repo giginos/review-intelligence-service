@@ -42,8 +42,9 @@ def commit_tree(repo, env=None):
 def materialize(repo, snapshot, env=None, cancellation=None):
     tree = commit_tree(repo, env)
     git = ["git", "--no-replace-objects", "-C", str(repo)]
-    entries = subprocess.check_output([*git, "ls-tree", "-r", "-z", tree], env=env)
+    entries = subprocess.check_output([*git, "ls-tree", "-r", "-t", "-z", tree], env=env)
     links = []
+    expected_paths = set()
     for entry in entries.split(b"\0"):
         if cancellation is not None:
             cancellation.check()
@@ -51,14 +52,19 @@ def materialize(repo, snapshot, env=None, cancellation=None):
             continue
         metadata, name = entry.split(b"\t", 1)
         mode, kind, oid = metadata.decode("ascii").split()
-        if kind != "blob" or mode not in {"100644", "100755", "120000"}:
-            raise ValueError("The staged tree contains an unsupported file type.")
-
         relative = Path(os.fsdecode(name))
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError("The staged tree contains an invalid path.")
+        expected_paths.add(name)
         path = snapshot / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if kind == "tree" and mode == "040000":
+            try:
+                path.mkdir()
+            except FileExistsError:
+                raise ValueError("The staged tree contains paths that collide on the snapshot filesystem.") from None
+            continue
+        if kind != "blob" or mode not in {"100644", "100755", "120000"}:
+            raise ValueError("The staged tree contains an unsupported file type.")
         blob = [*git, "cat-file", "blob", oid]
         if mode == "120000":
             links.append((path, subprocess.check_output(blob, env=env)))
@@ -72,6 +78,10 @@ def materialize(repo, snapshot, env=None, cancellation=None):
         if cancellation is not None:
             cancellation.check()
         path.symlink_to(os.fsdecode(target))
+
+    actual_paths = {os.fsencode(path.relative_to(snapshot)) for path in snapshot.rglob("*")}
+    if expected_paths != actual_paths:
+        raise ValueError("The snapshot filesystem changed staged path names.")
     return tree
 
 

@@ -38,7 +38,7 @@ CREDENTIAL_KEY = re.compile(KEY, re.IGNORECASE)
 XML_ASSIGNMENT = re.compile(r"<(password|privateKey|passphrase|accessToken|apiToken|apiKey)>\s*([^<]*)</\1>", re.IGNORECASE)
 XML_ENCODING = re.compile(rb"""^<\?xml\s+[^?]*\bencoding\s*=\s*(["'])([A-Za-z][A-Za-z0-9._-]*)\1""")
 XML_CREDENTIAL_TAGS = {"password", "privatekey", "passphrase", "accesstoken", "apitoken", "apikey"}
-MAVEN_ENV_REFERENCE = re.compile(r"\$\{env\.[A-Z_][A-Z_0-9]*\}")
+MAVEN_ENV_REFERENCE = re.compile(r"\$\{env\.[A-Za-z_][A-Za-z_0-9]*\}")
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
@@ -159,7 +159,8 @@ class XmlDocumentType(Exception):
 
 def xml_findings(contents, suffix):
     def literal_xml_value(value):
-        return is_literal(value) and not MAVEN_ENV_REFERENCE.fullmatch(value.strip())
+        value = value.strip()
+        return bool(value) and not (ENV_REFERENCE.fullmatch(value) or MAVEN_ENV_REFERENCE.fullmatch(value))
 
     literals = Counter(number for number, match in with_line_numbers(contents, XML_ASSIGNMENT.finditer(contents))
                        if literal_xml_value(match[2]))
@@ -220,7 +221,7 @@ def json_literals(contents):
         if match[1] is None:
             continue
         try:
-            key, value = (json.loads(field) for field in match.groups())
+            key, value = (json.loads(field, parse_int=str) for field in match.groups())
         except json.JSONDecodeError:
             key, value = match[1][1:-1], match[2][1:-1]
         if not CREDENTIAL_KEY.fullmatch(key) or value is None:
