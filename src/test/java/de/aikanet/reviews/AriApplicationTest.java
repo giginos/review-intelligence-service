@@ -19,7 +19,9 @@ class AriApplicationTest {
     @Test
     void showsUsageForHelp() {
         assertEquals(0, run("--help"));
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("Usage:"));
+        String help = output.toString(StandardCharsets.UTF_8);
+        assertTrue(help.contains("Usage:"));
+        assertTrue(help.contains("migrate"));
         assertEquals(0, errors.size());
     }
 

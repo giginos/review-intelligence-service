@@ -15,11 +15,28 @@ make logs
 make stop
 ```
 
-`make run` creates the local database credential on first use, starts PostgreSQL, waits for it to be healthy, builds the executable JAR image, and runs the CLI. This bootstrap slice prints CLI help and exits. PostgreSQL stays available in the background. Later persistence work will connect the CLI to PostgreSQL and apply [versioned migrations](specs/functional-constraints/README.md#fc-013-database-schema-migrations).
+`make run` creates the local database credential on first use, starts PostgreSQL, waits for it to be healthy, builds the executable JAR image, and runs the CLI. With no command it prints CLI help and exits. PostgreSQL stays available in the background.
 
 Use `make run ARGS=--help` to pass CLI arguments. Compose does not publish an application or database port. `make status` shows the local project containers, `make logs` shows recent PostgreSQL logs, and `make stop` removes local containers and the project network while preserving database data in its named volume.
 
-The generated database credential lives under the ignored `.ari-local/` directory. The Make workflow passes it to Compose for the duration of the relevant command. PostgreSQL receives it as a file in `/run/secrets`. Keep the local directory private and retain the credential alongside its database volume. The CLI container does not receive the database owner credential. The first persistence slice will configure separate application and migration roles.
+The generated database credential lives under the ignored `.ari-local/` directory. The Make workflow passes it to Compose for the duration of the relevant command. PostgreSQL receives it as a file in `/run/secrets`. Keep the local directory private and retain the credential alongside its database volume. The CLI container does not receive the database owner credential.
+
+Each physical checkout uses its own Compose project and database volume. The former shared `ari-local_postgres_data` volume stays in Docker. If it contains data you need, back it up and explicitly restore it into the intended checkout before using that checkout for persistent work.
+
+## Initialize the database schema
+
+Run `make run` once to start PostgreSQL. Use `make status` to identify this checkout's PostgreSQL container. Open an administrator session with `docker exec -it <postgres-container> psql -U ari_owner -d ari` and provision the roles once. Select a different password for each role at the interactive prompts.
+
+```sql
+CREATE ROLE ari_migrator LOGIN;
+CREATE ROLE ari_app LOGIN;
+\password ari_migrator
+\password ari_app
+CREATE SCHEMA ari AUTHORIZATION ari_migrator;
+GRANT USAGE ON SCHEMA ari TO ari_app;
+```
+
+Set `ARI_MIGRATION_URL` to `jdbc:postgresql://postgres:5432/ari` and inject `ARI_MIGRATION_PASSWORD` through private local configuration. In that environment, run `make run ARGS=migrate`. The migration command uses the `ari_migrator` role, checks the recorded history, and applies pending migrations. Rerunning the command validates the same history. Keep the migration credential out of normal application configuration. [FC-013](specs/functional-constraints/README.md#fc-013-database-schema-migrations)
 
 ## Integration tests in Docker
 
@@ -29,7 +46,7 @@ make integration-test
 
 The target creates a unique Compose project and a temporary database credential for each run. It starts and waits for PostgreSQL, confirms a password-authenticated connection, then runs `mvn clean verify` in the Maven/Corretto container. That runs the unit suite, the packaged CLI integration suite, and the unit-only line coverage gate. The exit code reflects the verification result. The target removes its temporary project, data volume, and project-built test images on both success and failure and does not touch the persistent local database.
 
-The current Java integration tests exercise the packaged CLI. Database repository and migration tests are planned for P2 and will use the same Docker workflow.
+The Java integration suite exercises the packaged CLI and uses independently authenticated migration and application roles to verify repository persistence and schema permissions. It checks repeat migration after restart and rejection of an invalid migration checksum.
 
 The [local Git hook](README.md#local-commit-checks) runs this target against a temporary copy of the staged files. Docker must be running when committing with the hook enabled.
 
