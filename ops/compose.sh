@@ -4,6 +4,8 @@ set -eu
 # Preserve trailing newlines in checkout paths.
 path_end='
 .'
+invocation_with_sentinel=$(pwd -P && printf .)
+invocation_directory=${invocation_with_sentinel%"$path_end"}
 script_directory=$(dirname "$0" && printf .)
 CDPATH= cd "${script_directory%"$path_end"}/.."
 root_with_sentinel=$(pwd -P && printf .)
@@ -72,6 +74,18 @@ case "$action" in
         start_postgres
         if [ "$#" -eq 1 ] && [ "$1" = migrate ]; then
             compose run --build --no-deps --rm -e ARI_MIGRATION_URL -e ARI_MIGRATION_PASSWORD service "$@"
+        elif [ "$#" -eq 2 ] && [ "$1" = import ]; then
+            input_file="$2"
+            case "$input_file" in
+                /*) ;;
+                *) input_file="$invocation_directory/$input_file" ;;
+            esac
+            if [ ! -f "$input_file" ]; then
+                printf '%s\n' 'Import requires a regular JSON file.' >&2
+                exit 2
+            fi
+            compose run -T --build --no-deps --rm -e ARI_DATABASE_URL -e ARI_APP_PASSWORD \
+                service import - < "$input_file"
         else
             compose run --build --no-deps --rm service "$@"
         fi

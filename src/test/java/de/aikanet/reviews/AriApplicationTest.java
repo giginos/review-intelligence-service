@@ -54,7 +54,7 @@ class AriApplicationTest {
 
     private int run(String... arguments) {
         return AriApplication.run(arguments,
-                new PrintStream(output, true, StandardCharsets.UTF_8),
-                new PrintStream(errors, true, StandardCharsets.UTF_8));
+                CliLogging.console(new PrintStream(output, true, StandardCharsets.UTF_8),
+                        new PrintStream(errors, true, StandardCharsets.UTF_8)));
     }
 }

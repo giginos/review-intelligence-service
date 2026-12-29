@@ -56,8 +56,8 @@ class MigrationCommandTest {
 
     private int run(Map<String, String> environment, FlywayMigrationStrategy strategy) {
         return MigrationCommand.run(environment::get,
-                new PrintStream(output, true, StandardCharsets.UTF_8),
-                new PrintStream(errors, true, StandardCharsets.UTF_8), strategy);
+                CliLogging.console(new PrintStream(output, true, StandardCharsets.UTF_8),
+                        new PrintStream(errors, true, StandardCharsets.UTF_8)), strategy);
     }
 
     private static Map<String, String> env(String database) {

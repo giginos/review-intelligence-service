@@ -64,7 +64,7 @@ class PersistenceIT {
         }
     }
 
-    private static ConfigurableApplicationContext openApplication(String credential) {
+    static ConfigurableApplicationContext openApplication(String credential) {
         return new SpringApplicationBuilder(AriApplication.class)
                 .web(WebApplicationType.NONE)
                 .properties(Map.of("spring.datasource.url", DATABASE, "spring.datasource.username", "ari_app",
@@ -75,7 +75,7 @@ class PersistenceIT {
 
     private static int migrate(String credential) {
         return MigrationCommand.run(Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", credential)::get,
-                System.out, System.err);
+                CliLogging.console());
     }
 
     private static int historyRows(JdbcClient client) {

@@ -93,6 +93,18 @@ class DockerWorkflowTest(unittest.TestCase):
         self.assertEqual(0, retry.returncode, retry.stderr)
         self.assertEqual(original, secret.read_text())
 
+    def test_import_passes_only_application_env_names_and_streams_the_file(self):
+        batch = self.root / "batch with spaces.json"
+        batch.write_text('{"schemaVersion":1,"reviews":[]}', encoding="utf-8")
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", ARI_DOCKER_TEST_LOG=str(self.trace))
+        result = subprocess.run(["sh", "ops/compose.sh", "run", "import", batch.name],
+                                cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = [json.loads(line) for line in self.trace.read_text().splitlines()]
+        self.assertEqual([*self.compose_prefix(self.local_project()), "run", "-T", "--build", "--no-deps",
+                          "--rm", "-e", "ARI_DATABASE_URL", "-e", "ARI_APP_PASSWORD", "service", "import", "-"],
+                         calls[-1][0])
+
     def test_failed_integration_run_removes_only_its_own_project(self):
         result = self.run_make("integration-test", test_exit=9)
         self.assertNotEqual(0, result.returncode)

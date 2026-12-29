@@ -16,6 +16,7 @@
 - Request GitHub Copilot as a reviewer on every GitHub pull request and verify the review request. Report if GitHub rejects the request or Copilot is unavailable.
 - Progress independently where approved specs provide sufficient guidance. Document planning assumptions, gather open questions together and pause only for explicit approval gates or decisions that materially affect architecture, security, licensing, costs or business requirements.
 - Apply [engineering quality](specs/non-functional-constraints/engineering-quality.md) to every implementation slice. Verify the latest stable Spring Boot and latest Java LTS at bootstrap, avoid deprecated APIs, follow KIS and SOLID, use Spring Data access abstractions, and drive changes with unit and integration tests. Require at least 80% unit-test line coverage.
+- Use an unnamed variable (`_`) for a Java catch parameter when the handler does not use the exception.
 - Create and evolve database tables through versioned migrations as specified in [FC-013](specs/functional-constraints/README.md#fc-013-database-schema-migrations).
 - Use the [runbook](RUNBOOK.md) and Make targets to run the service and its Docker Compose dependencies together. Run Docker integration tests against their own temporary project and database volume.
 - Obtain explicit user approval before initializing a build, implementing, adding dependencies or plugins, creating external accounts, collecting real external data, incurring paid calls or deploying. Document license and security evidence before introducing dependencies.

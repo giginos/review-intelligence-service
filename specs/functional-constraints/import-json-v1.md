@@ -1,6 +1,6 @@
 # P2 synthetic JSON import contract
 
-**Status** · Validation and normalization implemented. Transactional CLI import follows in P2 for [UC-004](../use-cases/uc-004-import-reviews.md). This profile defines the first synthetic import under [FC-002](README.md#fc-002-import-and-normalization) and [FC-003](README.md#fc-003-snapshots-and-run-inputs). It uses the approved standalone scope and leaves real-data acquisition and source rights under [PRIV-001](../non-functional-constraints/privacy.md).
+**Status** · Implemented in P2 for [UC-004](../use-cases/uc-004-import-reviews.md). This profile defines the first synthetic import under [FC-002](README.md#fc-002-import-and-normalization) and [FC-003](README.md#fc-003-snapshots-and-run-inputs). It uses the approved standalone scope and leaves real-data acquisition and source rights under [PRIV-001](../non-functional-constraints/privacy.md).
 
 ## Input and scope
 

@@ -1,6 +1,6 @@
 package de.aikanet.reviews;
 
-import java.io.PrintStream;
+import java.util.logging.Logger;
 
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
@@ -8,25 +8,29 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class AriApplication {
 
     public static void main(String[] args) {
-        int exitCode = run(args, System.out, System.err);
+        int exitCode = run(args, CliLogging.console());
         if (exitCode != 0) {
             System.exit(exitCode);
         }
     }
 
-    static int run(String[] args, PrintStream output, PrintStream errors) {
+    static int run(String[] args, Logger logger) {
         if (args.length == 0 || (args.length == 1 && "--help".equals(args[0]))) {
-            output.println("Aikanet Review Intelligence (ARI)");
-            output.println();
-            output.println("Usage: java -jar review-intelligence.jar [--help | migrate]");
-            output.println("  --help   Show this help and exit.");
-            output.println("  migrate  Apply and validate migrations on the selected PostgreSQL database.");
+            logger.info("Aikanet Review Intelligence (ARI)");
+            logger.info("");
+            logger.info("Usage: java -jar review-intelligence.jar [--help | migrate | import FILE]");
+            logger.info("  --help   Show this help and exit.");
+            logger.info("  migrate  Apply and validate migrations on the selected PostgreSQL database.");
+            logger.info("  import FILE  Import synthetic JSON into the configured database.");
             return 0;
         }
         if (args.length == 1 && "migrate".equals(args[0])) {
-            return MigrationCommand.run(System::getenv, output, errors);
+            return MigrationCommand.run(System::getenv, logger);
         }
-        errors.println("Unsupported arguments. Use --help.");
+        if (args.length == 2 && "import".equals(args[0])) {
+            return ImportCommand.run(args[1], System::getenv, logger);
+        }
+        logger.warning("Unsupported arguments. Use --help.");
         return 2;
     }
 }
