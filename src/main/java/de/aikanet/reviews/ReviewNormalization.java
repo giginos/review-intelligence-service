@@ -21,15 +21,19 @@ final class ReviewNormalization {
     private static final String DOMAIN_CHARACTER = "[\\p{L}\\p{M}\\p{N}]";
     private static final String DOMAIN_LABEL = DOMAIN_CHARACTER + "(?:[\\p{L}\\p{M}\\p{N}-]{0,61}"
             + DOMAIN_CHARACTER + ")?";
+    private static final String TOP_LEVEL_DOMAIN = "(?:[\\p{L}\\p{M}]{2,63}|xn--[a-z\\d-]{2,59})";
+    private static final String DNS_DOMAIN = "(?:" + DOMAIN_LABEL + "\\.){1,20}" + TOP_LEVEL_DOMAIN
+            + "(?![\\p{L}\\p{M}\\p{N}-]|\\." + DOMAIN_CHARACTER + ")";
+    private static final String IP_DOMAIN = "\\[(?:(?:\\d{1,3}\\.){3}\\d{1,3}|IPv6:[a-f\\d:.]{2,45})\\]";
     private static final Pattern EMAIL = Pattern.compile(
             "(?iu)(?<!" + EMAIL_ATOM + ")(?:\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){1,62}\"|"
-            + EMAIL_ATOM + "{1,64})@(?:" + DOMAIN_LABEL + "\\.){1,20}"
-            + "(?:[\\p{L}\\p{M}]{2,63}|xn--[a-z\\d-]{2,59})(?![\\p{L}\\p{M}\\p{N}-]|\\." + DOMAIN_CHARACTER + ")");
+            + EMAIL_ATOM + "{1,64})@(?:" + IP_DOMAIN + "|" + DNS_DOMAIN + ")");
+    private static final Pattern TEXT_DATE = Pattern.compile(
+            "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
     private static final Pattern PHONE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}])(?<!\\d-)(?!\\d{4}-\\d{2}-\\d{2}(?!\\d))"
-            + "(?:\\(\\d{2,5}\\)[ \\t./-]{0,2}\\d(?:[ \\t./()-]{0,3}\\d){4,11}"
-            + "|\\+?\\d(?:[ \\t./()-]{0,3}\\d){6,14})"
-            + "(?:[ \\t]{0,3}(?i:ext\\.?|x|#)[ \\t]{0,3}\\d{1,12})?(?![\\p{L}\\p{N}])");
+            "(?<![\\p{L}\\p{N}])(?:\\(\\d{2,5}\\)[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
+            + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
+            + "(?:\\h{0,3}(?i:ext\\.?|x|#)\\h{0,3}\\d{1,12})?(?![\\p{L}\\p{N}])");
 
     private ReviewNormalization() {
     }
@@ -64,7 +68,22 @@ final class ReviewNormalization {
         String text = input.replace("\r\n", "\n").replace('\r', '\n');
         text = TEXT_CONTROL.matcher(text).replaceAll(" ");
         text = EMAIL.matcher(text).replaceAll("[•••]");
-        return PHONE.matcher(text).replaceAll("[•••]").strip();
+        return redactTelephones(text).strip();
+    }
+
+    private static String redactTelephones(String text) {
+        var dates = TEXT_DATE.matcher(text);
+        var redacted = new StringBuilder(text.length());
+        int start = 0;
+        while (dates.find()) {
+            if (date(dates.group()) == null) {
+                continue;
+            }
+            redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]"));
+            redacted.append(dates.group());
+            start = dates.end();
+        }
+        return redacted.append(PHONE.matcher(text.substring(start)).replaceAll("[•••]")).toString();
     }
 
     private static LocalDate date(String input) {
@@ -117,7 +136,7 @@ final class ReviewNormalization {
         if (review.reviewText().isEmpty()) {
             return review.rating() == null ? Outcome.EMPTY_TEXT : Outcome.STAR_ONLY;
         }
-        if (!review.reviewText().codePoints().anyMatch(Character::isLetter)) {
+        if (review.reviewText().codePoints().noneMatch(Character::isLetter)) {
             return Outcome.UNUSABLE_TEXT;
         }
         return metadataOutcome(review.publishedOn(), review.language());

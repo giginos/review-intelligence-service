@@ -31,7 +31,7 @@ class ImportIT {
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
         assertEquals(0, migration.exitCode(), migration.log());
 
-        String synthetic = review("shared-id", "Helpful detail. Contact reader@bücher.invalid. Call (555) 010-2048ext123.");
+        String synthetic = review("shared-id", "Helpful detail. Contact reader@bücher.invalid. Call (555) 010-2048ext123 2026-12-01.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
         assertEquals(0, first.exitCode(), first.log());
@@ -50,7 +50,7 @@ class ImportIT {
             var snapshots = context.getBean(SnapshotRepository.class);
             var retained = reviews.findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("shared-id"));
             assertEquals(1, retained.size());
-            assertEquals("Helpful detail. Contact [•••]. Call [•••].", retained.getFirst().reviewText());
+            assertEquals("Helpful detail. Contact [•••]. Call [•••] 2026-12-01.", retained.getFirst().reviewText());
             long reviewCount = reviews.count();
             long snapshotCount = snapshots.count();
 

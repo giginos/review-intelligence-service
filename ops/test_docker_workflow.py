@@ -16,8 +16,9 @@ from pathlib import Path
 args = sys.argv[1:]
 secret = Path(os.environ["ARI_DB_PASS_FILE"])
 secret_available = secret.is_file() and os.environ.get("ARI_DB_PASS") == secret.read_text().strip()
+import_input = sys.stdin.read() if args[-2:] == ["import", "-"] else None
 with open(os.environ["ARI_DOCKER_TEST_LOG"], "a") as log:
-    log.write(json.dumps([args, str(secret), secret_available]) + "\n")
+    log.write(json.dumps([args, str(secret), secret_available, import_input]) + "\n")
 if "run" in args and "tests" in args:
     sys.exit(int(os.environ.get("ARI_DOCKER_TEST_EXIT", "0")))
 """
@@ -98,12 +99,13 @@ class DockerWorkflowTest(unittest.TestCase):
         batch.write_text('{"schemaVersion":1,"reviews":[]}', encoding="utf-8")
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", ARI_DOCKER_TEST_LOG=str(self.trace))
         result = subprocess.run(["sh", "ops/compose.sh", "run", "import", batch.name],
-                                cwd=self.root, env=env, capture_output=True, text=True)
+                                cwd=self.root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stderr)
         calls = [json.loads(line) for line in self.trace.read_text().splitlines()]
         self.assertEqual([*self.compose_prefix(self.local_project()), "run", "-T", "--build", "--no-deps",
                           "--rm", "-e", "ARI_DATABASE_URL", "-e", "ARI_APP_PASSWORD", "service", "import", "-"],
                          calls[-1][0])
+        self.assertEqual(batch.read_text(encoding="utf-8"), calls[-1][3])
 
     def test_failed_integration_run_removes_only_its_own_project(self):
         result = self.run_make("integration-test", test_exit=9)
