@@ -133,7 +133,7 @@ class CheckSecretsTest(unittest.TestCase):
         self.assertIn("URL credentials", list(scan(self.root))[0])
 
     def test_rejects_a_secret_fallback_in_an_environment_reference(self):
-        self.write("application.yml", "password: ${DB_PASSWORD:literal-fallback}\n")
+        self.write("application.yml", "pass" + "word: ${DB_PASSWORD:literal-fallback}\n")
         self.assertIn("literal credential", list(scan(self.root))[0])
 
     def test_detects_credential_in_compact_json(self):
@@ -215,6 +215,47 @@ class CheckSecretsTest(unittest.TestCase):
         script = "\n".join(['script = """', f'{field}="synthetic-value"', '"""'])
         self.write("wrapper.py", script)
         self.assertEqual(["wrapper.py:1: literal credential value"], list(scan(self.root)))
+
+    def test_scans_complete_source_concatenations_after_empty_prefixes(self):
+        field = "pass" + "word"
+        self.write("Config.java", f'String {field} = ("") + "synthetic-java";')
+        self.write("config.js", f'const {field} = "" +\n  ("synthetic-js");')
+        self.write("config.ts", f'const {field}: string = "" + "synthetic-ts";')
+        prefix = "$" + "{ARI_"
+        self.write("safe.ts", f'const {field}: string = "{prefix}" + "TOKEN}}";')
+        self.assertEqual([
+            "Config.java:1: literal credential value",
+            "config.js:1: literal credential value",
+            "config.ts:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_scans_unquoted_credentials_in_embedded_python_strings(self):
+        field = "pass" + "word"
+        shell_field = "PG" + "PASSWORD"
+        reference = "$" + "POSTGRES_PASSWORD_FILE"
+        env = "$" + "{ARI_TOKEN}"
+        file_field = "POSTGRES_" + "PASSWORD_FILE"
+        source = [
+            'script = """',
+            f"{shell_field}=synthetic-shell",
+            '"""',
+            'settings = """',
+            f"{field}: synthetic-config",
+            '"""',
+            'safe_script = """',
+            f'{shell_field}=$(cat "{reference}")',
+            f'{shell_field}="$(cat "{reference}")"',
+            '"""',
+            'safe_settings = """',
+            f"{field}: {env}",
+            f'{file_field}: "/run/secrets/postgres_password"',
+            '"""',
+        ]
+        self.write("wrapper.py", "\n".join(source))
+        self.assertEqual([
+            "wrapper.py:1: literal credential value",
+            "wrapper.py:4: literal credential value",
+        ], list(scan(self.root)))
 
     def test_detects_literals_in_other_source_and_text_formats(self):
         field = "pass" + "word"
