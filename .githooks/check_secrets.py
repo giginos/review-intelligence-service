@@ -40,6 +40,7 @@ CREDENTIAL_KEY = re.compile(KEY, re.IGNORECASE)
 XML_ASSIGNMENT = re.compile(r"<(password|privateKey|passphrase|accessToken|apiToken|apiKey)>\s*([^<]*)</\1>", re.IGNORECASE)
 XML_ENCODING = re.compile(rb"""^<\?xml\s+[^?]*\bencoding\s*=\s*(["'])([A-Za-z][A-Za-z0-9._-]*)\1""")
 XML_CREDENTIAL_TAGS = {"password", "privatekey", "passphrase", "accesstoken", "apitoken", "apikey"}
+MAVEN_ENV_REFERENCE = re.compile(r"\$\{env\.[A-Z_][A-Z_0-9]*\}")
 ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 
 
@@ -174,8 +175,11 @@ class XmlDocumentType(Exception):
 
 
 def xml_findings(contents, suffix):
+    def literal_xml_value(value):
+        return is_literal(value) and not MAVEN_ENV_REFERENCE.fullmatch(value.strip())
+
     literals = Counter(number for number, match in with_line_numbers(contents, XML_ASSIGNMENT.finditer(contents))
-                       if is_literal(match[2]))
+                       if literal_xml_value(match[2]))
     start = contents.lstrip()
     if start.startswith("<"):
         parser = expat.ParserCreate(namespace_separator="}")
@@ -197,7 +201,7 @@ def xml_findings(contents, suffix):
             number, tag, pieces = fields.pop()
             value = "".join(pieces)
             parsed_patterns.update((number, label) for label in matching_patterns(value))
-            if tag in XML_CREDENTIAL_TAGS and is_literal(value):
+            if tag in XML_CREDENTIAL_TAGS and literal_xml_value(value):
                 parsed_literals[number] += 1
 
         def reject_document_type(name, *_details):

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 HOOK = Path(__file__).with_name("pre-commit")
 BOOTSTRAP = runpy.run_path(str(HOOK))
@@ -406,6 +406,25 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
         self.assertEqual(130, result)
         self.assertFalse(snapshots[0].exists())
 
+    def test_process_group_ignores_zombies_but_waits_for_live_workers(self):
+        with patch.object(os, "killpg"), patch.object(
+            subprocess, "check_output", side_effect=[b"72 Z+\n89 S\n", b"72 Z+\n72 D\n", b""]
+        ):
+            self.assertFalse(BOOTSTRAP["has_live_group_members"](72))
+            self.assertTrue(BOOTSTRAP["has_live_group_members"](72))
+            self.assertTrue(BOOTSTRAP["has_live_group_members"](72))
+
+    def test_forced_teardown_waits_for_live_workers_after_sending_sigkill(self):
+        process = Mock(pid=72)
+        stop = BOOTSTRAP["stop_verification_group"]
+        with patch.dict(stop.__globals__, {"has_live_group_members": Mock(side_effect=[True, True, False])}), patch.object(
+            os, "killpg"
+        ) as send, patch.object(time, "monotonic", side_effect=[0, 45, 45, 46]), patch.object(time, "sleep") as pause:
+            stop(process)
+        self.assertEqual([call(72, signal.SIGTERM), call(72, signal.SIGKILL)], send.call_args_list)
+        pause.assert_called_once()
+        process.wait.assert_called_once()
+
     def test_installed_hook_waits_for_build_cleanup_when_terminated(self):
         self.assert_hook_waits_for_cleanup("""
 trap 'test -d "$PWD" && touch "$ARI_TEST_CLEANED"; exit 143' TERM
@@ -557,6 +576,44 @@ wait
         self.assertIn("A Git config include controls core.hooksPath", result.stderr)
         self.assertEqual(before, config.read_bytes())
         self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+
+    def test_installer_preserves_shared_branch_hooks_when_writing_worktree_scope(self):
+        self.stage_reviewed_hook()
+        self.git("branch", "-M", "main")
+        self.git("branch", "other")
+        self.git("config", "--local", "extensions.worktreeConfig", "true")
+        include = self.repo / "branch-hooks.conf"
+        include.write_text("[core]\n    hooksPath = other-hooks\n")
+        self.git("config", "--local", "--add", "includeIf.onbranch:other.path", str(include))
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("Branch-conditional Git config", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertFalse((self.repo / ".git" / "config.worktree").exists())
+        self.git("switch", "--quiet", "other")
+        self.assertEqual(b"other-hooks", self.git("config", "--get", "core.hooksPath").strip())
+
+    def test_installer_refuses_to_activate_other_executable_hooks_at_destination(self):
+        self.stage_reviewed_hook()
+        destination = self.repo / ".git" / "ari-hooks"
+        destination.mkdir()
+        existing = destination / "pre-push"
+        existing.write_text("#!/bin/sh\nexit 0\n")
+        existing.chmod(0o755)
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("The ARI destination contains an existing hook", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertTrue(os.access(existing, os.X_OK))
+        self.assertFalse((destination / "pre-commit").exists())
 
     def test_installer_preserves_active_hooks_in_effective_directory(self):
         self.stage_reviewed_hook()

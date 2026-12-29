@@ -174,6 +174,20 @@ class CheckSecretsTest(unittest.TestCase):
                     "settings.properties:3: literal credential value",
                 ], list(scan(self.root)))
 
+    def test_maven_environment_references_are_allowed_only_as_complete_xml_values(self):
+        field = "password"
+        reference = "$" + "{env.ARI_TEST_VALUE}"
+        self.write("settings.xml", f"""<settings>
+  <{field}>{reference}</{field}>
+  <{field} ><![CDATA[{reference}]]></{field}>
+  <{field}>{reference}-fixture</{field}>
+</settings>""")
+        self.write("application.properties", f"{field}={reference}")
+        self.assertEqual([
+            "application.properties:1: literal credential value",
+            "settings.xml:4: literal credential value",
+        ], list(scan(self.root)))
+
     def test_xml_reads_credentials_as_an_xml_reader_does(self):
         field = "password"
         xml = "\n".join([

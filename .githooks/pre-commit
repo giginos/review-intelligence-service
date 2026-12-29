@@ -96,24 +96,45 @@ def verify_links(snapshot, cancellation=None):
                 ) from None
 
 
+def has_live_group_members(group):
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+
+    # An orphaned zombie still belongs to the group until its parent reaps it.
+    # It cannot use the snapshot. If process state is unavailable, wait conservatively.
+    try:
+        rows = subprocess.check_output(
+            ["ps", "-ax", "-o", "pgid=", "-o", "stat="], stderr=subprocess.DEVNULL,
+        ).splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    group_id = str(group).encode("ascii")
+    states = []
+    for row in rows:
+        fields = row.split()
+        if len(fields) == 2 and fields[0] == group_id:
+            states.append(fields[1])
+    return not states or any(not state.startswith(b"Z") for state in states)
+
+
 def stop_verification_group(process):
-    deadline = time.monotonic() + 45
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
-    while True:
-        # Reap the leader independently. Cleanup workers may still use the snapshot.
-        process.poll()
-        try:
-            os.killpg(process.pid, 0)
-        except ProcessLookupError:
-            break
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            break
-        time.sleep(min(0.05, remaining))
-    process.wait()
+    for termination_signal, grace in ((signal.SIGTERM, 45), (signal.SIGKILL, 5)):
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, termination_signal)
+        deadline = time.monotonic() + grace
+        while True:
+            # Reap the leader independently. Cleanup workers may still use the snapshot.
+            process.poll()
+            if not has_live_group_members(process.pid):
+                process.wait()
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.05, remaining))
+    raise ValueError("Could not confirm verification workers stopped after forced termination.")
 
 
 def run_step(command, snapshot, env, cancellation):

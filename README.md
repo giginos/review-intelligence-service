@@ -67,6 +67,14 @@ With Python 3 and the Docker prerequisites in the [runbook](RUNBOOK.md), install
         active_hooks="$(CDPATH= cd "$active_hooks" && pwd -P)"
     fi
     if [ "$active_hooks" != "$hook_dir" ]; then
+        for hook in "$hook_dir"/*; do
+            [ -f "$hook" ] && [ -x "$hook" ] || continue
+            case "$hook" in
+                "$destination"|*.sample) continue ;;
+            esac
+            printf '%s\n' 'The ARI destination contains an existing hook. Review and migrate it before installing.' >&2
+            exit 1
+        done
         python3 -I -B - "$scope" "$config_file" <<'PYTHON'
 import os
 from pathlib import Path
@@ -86,7 +94,7 @@ elif result.returncode != 1:
     sys.exit("Could not verify the origin of core.hooksPath. Git configuration was left alone.")
 
 branches = subprocess.run(
-    ["git", "config", scope, "--includes", "--get-regexp", r"^includeif[.]onbranch:"],
+    ["git", "config", "--includes", "--get-regexp", r"^includeif[.]onbranch:"],
     stdout=subprocess.DEVNULL,
 )
 if branches.returncode == 0:
@@ -142,4 +150,4 @@ print(sum(field.startswith(b"worktree ") for field in listing.split(b"\0")))
 )
 ```
 
-The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. The installer leaves the hooks path in place when an include controls it or when its config scope has branch-conditional includes. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook and Docker workflow suite and runs Docker integration verification against the snapshot. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
+The installer respects worktree-specific Git configuration when enabled. Without worktree-specific configuration, the installer switches a shared hooks path only when the clone has one registered worktree. For linked worktrees, review [Git’s worktree configuration guidance](https://git-scm.com/docs/git-worktree#_configuration_file) and migrate each worktree separately. An already selected ARI hook can be upgraded without changing the configured path. If Git already uses another active hook or the destination contains a custom hook, the installer stops before switching directories. The installer leaves the hooks path in place when an include controls it or when any Git config scope has branch-conditional includes. Keep existing checks in the commit and push workflows when integrating the reviewed ARI bootstrap. Run the installation again after reviewing any change to the bootstrap. The installed hook copies the tree Git will commit to a private temporary directory, validates symlink targets, and scans for credentials and local configuration files. It requires a passing test in each Python hook and Docker workflow suite and runs Docker integration verification against the snapshot. For a flagged path or line, remove the sensitive content and stage the corrected file before retrying. Supply credentials through approved local configuration or environment variables.
