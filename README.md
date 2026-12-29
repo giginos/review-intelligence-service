@@ -19,21 +19,36 @@ With Python 3 and the project Java and Maven versions on your path, install the 
 ```sh
 (
     set -eu
-    cd "$(git rev-parse --show-toplevel)"
+    path_end='
+.'
+    capture_path() {
+        # The sentinel keeps command substitution from stripping pathname newlines.
+        captured_path="$("$@" && printf .)" || return
+        captured_path=${captured_path%"$path_end"}
+    }
+    physical_directory() (
+        CDPATH= cd "$1" && pwd -P
+    )
+
+    capture_path git rev-parse --show-toplevel
+    cd "$captured_path"
     unset GIT_CONFIG
-    checkout="$(pwd -P)"
+    capture_path pwd -P
+    checkout="$captured_path"
     setting="$(git config --show-scope --get core.hooksPath)" || [ "$?" -eq 1 ]
     case "$setting" in
         command[[:space:]]*)
             printf '%s\n' 'Remove the command-scope hooks override before installing ARI hooks.' >&2
             exit 1 ;;
     esac
-    common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+    capture_path git rev-parse --path-format=absolute --git-common-dir
+    common_dir="$captured_path"
     common_hooks="$common_dir/ari-hooks"
     worktree_config="$(git config --local --type=bool --get extensions.worktreeConfig)" || [ "$?" -eq 1 ]
     if [ "$worktree_config" = true ]; then
         scope=--worktree
-        worktree_dir="$(git rev-parse --path-format=absolute --git-dir)"
+        capture_path git rev-parse --path-format=absolute --git-dir
+        worktree_dir="$captured_path"
         hook_dir="$worktree_dir/ari-hooks"
         config_file="$worktree_dir/config.worktree"
     else
@@ -41,7 +56,8 @@ With Python 3 and the project Java and Maven versions on your path, install the 
         hook_dir="$common_hooks"
         config_file="$common_dir/config"
     fi
-    active_hooks="$(git rev-parse --path-format=absolute --git-path hooks)"
+    capture_path git rev-parse --path-format=absolute --git-path hooks
+    active_hooks="$captured_path"
     reviewed="$(git --no-replace-objects rev-parse --verify HEAD:.githooks/pre-commit)"
 
     is_reviewed_ari_hook() {
@@ -62,7 +78,8 @@ With Python 3 and the project Java and Maven versions on your path, install the 
         exit 1
     fi
     if [ -d "$active_hooks" ]; then
-        active_hooks="$(CDPATH= cd "$active_hooks" && pwd -P)"
+        capture_path physical_directory "$active_hooks"
+        active_hooks="$captured_path"
     fi
     if [ "$active_hooks" != "$hook_dir" ]; then
         allowed_active=
@@ -179,7 +196,8 @@ print(sum(field.startswith(b"worktree ") for field in listing.split(b"\0")))
     if [ "$active_hooks" != "$hook_dir" ]; then
         git config "$scope" core.hooksPath "$hook_dir"
     fi
-    if [ "$(git rev-parse --path-format=absolute --git-path hooks)" != "$hook_dir" ]; then
+    capture_path git rev-parse --path-format=absolute --git-path hooks
+    if [ "$captured_path" != "$hook_dir" ]; then
         printf '%s\n' 'Git is still configured to use a different hooks directory. Check the effective core.hooksPath.' >&2
         exit 1
     fi

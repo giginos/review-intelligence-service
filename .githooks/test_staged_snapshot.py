@@ -322,7 +322,7 @@ while True:
 
         def fixture_git_root(command, **kwargs):
             if command == ["git", "rev-parse", "--show-toplevel"]:
-                return str(self.repo) + "\n"
+                return os.fsencode(self.repo) + b"\n"
             return check_output(command, **kwargs)
 
         try:
@@ -571,6 +571,31 @@ wait
         return subprocess.run(["sh", "-c", installer], cwd=checkout or self.repo, env=env or self.git_env,
                               capture_output=True, text=True, timeout=10)
 
+    def test_installer_and_bootstrap_preserve_a_trailing_newline_in_the_checkout(self):
+        self.stage_reviewed_hook()
+        checkout = self.repo.with_name(self.repo.name + "\n")
+        self.git("clone", "--quiet", str(self.repo), str(checkout))
+        original_config = self.repo / ".git" / "config"
+        before = original_config.read_bytes()
+
+        install = self.run_installer(checkout=checkout)
+
+        self.assertEqual(0, install.returncode, install.stderr)
+        self.assertEqual(before, original_config.read_bytes())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+        self.assertTrue((checkout / ".git" / "ari-hooks" / "pre-commit").is_file())
+        hooks = checkout / ".githooks"
+        shutil.copyfile(HOOK.with_name("check_secrets.py"), hooks / "check_secrets.py")
+        (checkout / ".env.example").write_text("API_TOKEN" + "=fixture-value\n")
+        self.git("-C", str(checkout), "add", ".")
+        result = subprocess.run(
+            ["git", "-C", str(checkout), "hook", "run", "pre-commit"],
+            env=self.git_env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(".env.example:1: literal credential value", result.stderr)
+        self.assertNotIn("fixture-value", result.stderr)
+
     def test_installer_leaves_shared_config_alone_when_a_branch_include_controls_hooks(self):
         self.stage_reviewed_hook()
         self.git("branch", "-M", "main")
@@ -728,6 +753,24 @@ wait
         self.assertIn("pre-receive", result.stderr)
         self.assertEqual(before, (git_dir / "config").read_bytes())
         self.assertFalse((git_dir / "ari-hooks").exists())
+
+    def test_installer_preserves_active_hooks_directory_ending_in_a_newline(self):
+        self.stage_reviewed_hook()
+        active = self.repo / "custom hooks\n"
+        active.mkdir()
+        hook = active / "pre-push"
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        hook.chmod(0o755)
+        self.git("config", "core.hooksPath", active.name)
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("would disable the existing hook", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
 
     def test_installer_preserves_active_hooks_in_effective_directory(self):
         self.stage_reviewed_hook()
