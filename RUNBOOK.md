@@ -46,7 +46,7 @@ After migrating, set `ARI_DATABASE_URL` to `jdbc:postgresql://postgres:5432/ari`
 sh ops/compose.sh run import "/path/to/synthetic-reviews.json"
 ```
 
-The Compose wrapper reads the file on the host and streams it to the CLI. The result prints the snapshot ID, raw and eligible counts, and nonzero exclusion counts. Repeating an equivalent import reuses its snapshot ID. A transaction conflict can be retried with the same input.
+The Compose wrapper reads the file on the host and streams it to the CLI. The CLI logs the snapshot ID, raw and eligible counts, and nonzero exclusion counts through Java Util Logging. The default console handler writes to standard error. Repeating an equivalent import reuses its snapshot ID. A transaction conflict can be retried with the same input.
 
 ## Integration tests in Docker
 

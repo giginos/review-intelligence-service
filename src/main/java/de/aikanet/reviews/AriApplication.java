@@ -7,8 +7,10 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class AriApplication {
 
+    private static final Logger LOGGER = Logger.getLogger(AriApplication.class.getName());
+
     public static void main(String[] args) {
-        int exitCode = run(args, CliLogging.console());
+        int exitCode = run(args, LOGGER);
         if (exitCode != 0) {
             System.exit(exitCode);
         }

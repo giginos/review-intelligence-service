@@ -3,6 +3,7 @@ package de.aikanet.reviews;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.logging.Logger;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -11,6 +12,8 @@ import org.xml.sax.SAXException;
 
 public final class BuildVerification {
 
+    private static final Logger LOGGER = Logger.getLogger(BuildVerification.class.getName());
+
     private BuildVerification() {
     }
 
@@ -18,7 +21,7 @@ public final class BuildVerification {
         requireExecutedTests(Path.of(System.getProperty("ari.unit.reports.directory")), "unit");
         requireExecutedTests(Path.of(System.getProperty("ari.integration.reports.directory")), "integration");
         requireCoverageData(Path.of(System.getProperty("ari.unit.coverage.file")));
-        System.out.println("Verified current unit and integration test reports and unit coverage data.");
+        LOGGER.info("Verified current unit and integration test reports and unit coverage data.");
     }
 
     static void requireCoverageData(Path file) throws IOException {

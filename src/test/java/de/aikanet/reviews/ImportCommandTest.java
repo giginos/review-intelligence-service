@@ -1,8 +1,5 @@
 package de.aikanet.reviews;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -21,8 +18,7 @@ class ImportCommandTest {
 
     private static final String DATABASE = "jdbc:postgresql://db:5432/ari";
     private static final String FIXTURE = "synthetic-import-credential";
-    private final ByteArrayOutputStream output = new ByteArrayOutputStream();
-    private final ByteArrayOutputStream errors = new ByteArrayOutputStream();
+    private final TestLog log = new TestLog();
 
     @Test
     void rejectsMalformedInputAndMissingDatabaseBeforeStartingTransaction(@TempDir Path temp) throws Exception {
@@ -31,8 +27,7 @@ class ImportCommandTest {
         assertEquals(2, run(input, database(), unexpected));
         Files.writeString(input, "{\"schemaVersion\":1,\"reviews\":[]}");
         assertEquals(2, run(input, Map.of(), unexpected));
-        assertEquals(0, output.size());
-        assertFalse(errors.toString(StandardCharsets.UTF_8).contains(FIXTURE));
+        assertFalse(log.messages().contains(FIXTURE));
     }
 
     @Test
@@ -45,8 +40,8 @@ class ImportCommandTest {
             return new DatasetSnapshot(7L, "fixture", 1, "target", "merchant", "en", 3, 0,
                     Set.of(new DatasetSnapshot.ImportOutcome("EMPTY_TEXT", 3)), Set.of());
         }));
-        assertEquals("Snapshot 7: raw=3 eligible=0%nEMPTY_TEXT=3%n".formatted(), output.toString(StandardCharsets.UTF_8));
-        assertEquals(0, errors.size());
+        assertTrue(log.messages().contains("Snapshot 7: raw=3 eligible=0"));
+        assertTrue(log.messages().contains("EMPTY_TEXT=3"));
     }
 
     @Test
@@ -58,14 +53,12 @@ class ImportCommandTest {
         assertEquals(1, run(input, database(), (url, credential, batch) -> {
             throw new IllegalStateException(FIXTURE);
         }));
-        assertEquals(0, output.size());
-        assertFalse(errors.toString(StandardCharsets.UTF_8).contains(FIXTURE));
+        assertFalse(log.messages().contains(FIXTURE));
     }
 
     private int run(Path input, Map<String, String> environment, ImportCommand.ImportOperation operation) {
         return ImportCommand.run(input.toString(), environment::get,
-                CliLogging.console(new PrintStream(output, true, StandardCharsets.UTF_8),
-                        new PrintStream(errors, true, StandardCharsets.UTF_8)), operation);
+                log.logger(), operation);
     }
 
     private static Map<String, String> database() {

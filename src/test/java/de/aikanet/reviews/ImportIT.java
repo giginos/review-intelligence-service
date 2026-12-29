@@ -29,21 +29,21 @@ class ImportIT {
 
         var migration = AriApplicationIT.run(temp,
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
-        assertEquals(0, migration.exitCode(), migration.errors());
+        assertEquals(0, migration.exitCode(), migration.log());
 
         String synthetic = review("shared-id", "Helpful detail. Contact reader@example.invalid. Call (555) 010-2048.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
-        assertEquals(0, first.exitCode(), first.errors());
-        assertTrue(first.output().contains("raw=2 eligible=1"));
-        assertTrue(first.output().contains("DUPLICATE_ID=1"));
+        assertEquals(0, first.exitCode(), first.log());
+        assertTrue(first.log().contains("raw=2 eligible=1"));
+        assertTrue(first.log().contains("DUPLICATE_ID=1"));
 
         var repeated = AriApplicationIT.run(temp, input, appEnvironment, "import", "-");
-        assertEquals(0, repeated.exitCode(), repeated.errors());
-        assertEquals(first.output(), repeated.output());
+        assertEquals(0, repeated.exitCode(), repeated.log());
+        assertEquals(first.log(), repeated.log());
         var changed = run(temp, appEnvironment, write(temp, "change.json", review("shared-id", "Edited detail.")));
-        assertEquals(0, changed.exitCode(), changed.errors());
-        assertTrue(changed.output().contains("CONFLICTING_ID=1"));
+        assertEquals(0, changed.exitCode(), changed.log());
+        assertTrue(changed.log().contains("CONFLICTING_ID=1"));
 
         try (var context = PersistenceIT.openApplication(app)) {
             var reviews = context.getBean(ReviewRepository.class);
@@ -75,10 +75,10 @@ class ImportIT {
             try {
                 Path fail = write(temp, "reject.json", review("rollback-id", "Must roll back."));
                 var result = run(temp, appEnvironment, fail);
-                assertEquals(1, result.exitCode(), result.errors());
+                assertEquals(1, result.exitCode(), result.log());
                 assertEquals(snapshotCount, snapshots.count());
                 assertEquals(reviewCount, reviews.count());
-                assertFalse(result.errors().contains("rollback-id"));
+                assertFalse(result.log().contains("rollback-id"));
             } finally {
                 admin.sql("ALTER TABLE ari.dataset_snapshot DROP CONSTRAINT fixture_reject").update();
             }
@@ -100,15 +100,15 @@ class ImportIT {
             var second = executor.submit(() -> run(other, environment, input));
             var a = first.get(45, TimeUnit.SECONDS);
             var b = second.get(45, TimeUnit.SECONDS);
-            assertTrue(a.exitCode() == 0 || b.exitCode() == 0, () -> a.errors() + b.errors());
-            assertTrue(a.exitCode() == 0 || a.exitCode() == 75, a.errors());
-            assertTrue(b.exitCode() == 0 || b.exitCode() == 75, b.errors());
+            assertTrue(a.exitCode() == 0 || b.exitCode() == 0, () -> a.log() + b.log());
+            assertTrue(a.exitCode() == 0 || a.exitCode() == 75, a.log());
+            assertTrue(b.exitCode() == 0 || b.exitCode() == 75, b.log());
             if (a.exitCode() == 0 && b.exitCode() == 0) {
-                assertEquals(a.output(), b.output());
+                assertEquals(a.log(), b.log());
             }
             var retry = run(temp, environment, input);
-            assertEquals(0, retry.exitCode(), retry.errors());
-            assertEquals(a.exitCode() == 0 ? a.output() : b.output(), retry.output());
+            assertEquals(0, retry.exitCode(), retry.log());
+            assertEquals(a.exitCode() == 0 ? a.log() : b.log(), retry.log());
         }
     }
 

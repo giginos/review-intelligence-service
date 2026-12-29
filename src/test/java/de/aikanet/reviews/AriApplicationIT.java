@@ -18,9 +18,9 @@ class AriApplicationIT {
     @Test
     void packagedApplicationShowsHelpFromAnEmptyWorkingDirectory(@TempDir Path directory) throws Exception {
         CommandResult result = run(directory, Map.of(), "--help");
-        assertEquals(0, result.exitCode(), result.errors());
-        assertTrue(result.output().contains("Usage:"));
-        assertEquals("", result.errors());
+        assertEquals(0, result.exitCode(), result.log());
+        assertTrue(result.log().contains("Usage:"));
+        assertEquals("", result.output());
     }
 
     @Test
@@ -28,7 +28,7 @@ class AriApplicationIT {
         CommandResult result = run(directory, Map.of(), "migrate");
         assertEquals(2, result.exitCode());
         assertEquals("", result.output());
-        assertTrue(result.errors().contains("Migration database configuration is required."));
+        assertTrue(result.log().contains("Migration database configuration is required."));
     }
 
     static CommandResult run(Path directory, Map<String, String> environment, String... arguments) throws Exception {
@@ -41,7 +41,7 @@ class AriApplicationIT {
         Path jar = Path.of(System.getProperty("ari.application.jar")).toAbsolutePath();
         Path output = directory.resolve("stdout");
         Path errors = directory.resolve("stderr");
-        var command = new ArrayList<>(List.of(java.toString(), "-jar", jar.toString()));
+        var command = new ArrayList<>(List.of(java.toString(), "-Djava.util.logging.SimpleFormatter.format=%5$s%n", "-jar", jar.toString()));
         command.addAll(List.of(arguments));
         ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(directory.toFile())
@@ -62,6 +62,6 @@ class AriApplicationIT {
         }
     }
 
-    record CommandResult(int exitCode, String output, String errors) {
+    record CommandResult(int exitCode, String output, String log) {
     }
 }

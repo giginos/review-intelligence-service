@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PersistenceIT {
 
+    private static final Logger LOGGER = Logger.getLogger(PersistenceIT.class.getName());
     private static final String DATABASE = "jdbc:postgresql://postgres:5432/ari";
 
     @Test
@@ -33,7 +35,7 @@ class PersistenceIT {
 
         var initial = AriApplicationIT.run(directory,
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migratorCredential), "migrate");
-        assertEquals(0, initial.exitCode(), initial.errors());
+        assertEquals(0, initial.exitCode(), initial.log());
         Long reviewId;
         try (var context = openApplication(appCredential)) {
             var repository = context.getBean(ReviewRepository.class);
@@ -75,7 +77,7 @@ class PersistenceIT {
 
     private static int migrate(String credential) {
         return MigrationCommand.run(Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", credential)::get,
-                CliLogging.console());
+                LOGGER);
     }
 
     private static int historyRows(JdbcClient client) {
