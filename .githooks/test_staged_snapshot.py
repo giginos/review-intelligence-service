@@ -319,7 +319,7 @@ while True:
             signal.signal(signal.SIGINT, previous)
 
     def run_fixture_main(self, verify):
-        signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+        signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGCHLD)
         previous = {sig: signal.getsignal(sig) for sig in signals}
         main = BOOTSTRAP["main"]
         check_output = subprocess.check_output
@@ -378,23 +378,18 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
         running = []
         snapshots = []
 
-        class SignalAtHandoff:
-            def __init__(self, process):
-                self.process = process
+        check_exited = BOOTSTRAP["verifier_has_exited"]
 
-            def wait(self, *args, **kwargs):
-                status = self.process.wait(*args, **kwargs)
+        def signal_at_handoff(pid):
+            exited = check_exited(pid)
+            if exited:
                 signal.raise_signal(signal.SIGINT)
-                return status
-
-            def __getattr__(self, name):
-                return getattr(self.process, name)
+            return exited
 
         def launch(*args, **kwargs):
             process = popen(*args, **kwargs)
             if kwargs.get("start_new_session"):
                 running.append(process)
-                return SignalAtHandoff(process)
             return process
 
         def verify(_repo, snapshot, *args):
@@ -403,7 +398,9 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
             BOOTSTRAP["run_step"](command, snapshot, self.git_env, *args)
 
         try:
-            with patch.object(subprocess, "Popen", side_effect=launch):
+            with patch.object(subprocess, "Popen", side_effect=launch), patch.dict(
+                BOOTSTRAP["run_step"].__globals__, {"verifier_has_exited": signal_at_handoff}
+            ):
                 result = self.run_fixture_main(verify)
             self.assertTrue(ready.is_file())
             self.assertEqual(130, result)
@@ -411,11 +408,12 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
             self.assertFalse(snapshots[0].exists())
         finally:
             for process in running:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait(timeout=5)
+                if process.returncode is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                    process.wait(timeout=5)
 
     def test_second_signal_during_snapshot_removal_keeps_first_status(self):
         snapshots = []
@@ -436,7 +434,7 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
         self.assertFalse(snapshots[0].exists())
 
     def test_process_group_ignores_zombies_but_waits_for_live_workers(self):
-        with patch.object(os, "killpg"), patch.object(
+        with patch.object(
             subprocess, "check_output", side_effect=[
                 b"72 Z+\n89 S\n", b"72 Z+\n72 D\n", b"", subprocess.TimeoutExpired("ps", 1)
             ]
@@ -447,10 +445,45 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
             self.assertTrue(BOOTSTRAP["has_live_group_members"](72, 1))
         self.assertEqual(1, probe.call_args.kwargs["timeout"])
 
+    def test_run_step_keeps_group_id_reserved_until_all_signals_are_done(self):
+        process = Mock(pid=72)
+        events = []
+        process.wait.side_effect = lambda **kwargs: events.append(("reap", kwargs)) or 0
+        process.poll.side_effect = lambda: events.append(("poll", None)) or 0
+        run_step = BOOTSTRAP["run_step"]
+        with patch.dict(run_step.__globals__, {
+            "verifier_has_exited": Mock(return_value=True),
+            "has_live_group_members": Mock(side_effect=[True, False]),
+        }), patch.object(subprocess, "Popen", return_value=process), patch.object(
+            os, "killpg", side_effect=lambda pid, sig: events.append(("signal", sig))
+        ):
+            run_step(["fixture"], self.snapshot, self.git_env, BOOTSTRAP["Cancellation"]())
+
+        self.assertEqual([("signal", signal.SIGTERM), ("reap", {"timeout": 0})], events)
+
+    def test_run_step_does_not_signal_if_verifier_ownership_is_lost(self):
+        process = Mock(pid=72)
+        run_step = BOOTSTRAP["run_step"]
+        with patch.dict(run_step.__globals__, {
+            "verifier_has_exited": Mock(side_effect=ChildProcessError),
+        }), patch.object(subprocess, "Popen", return_value=process), patch.object(os, "killpg") as send:
+            with self.assertRaises(BOOTSTRAP["VerificationTeardownError"]):
+                run_step(["fixture"], self.snapshot, self.git_env, BOOTSTRAP["Cancellation"]())
+        send.assert_not_called()
+        process.wait.assert_not_called()
+
+    def test_waitid_probes_exit_without_reaping_the_verifier(self):
+        observe = BOOTSTRAP["verifier_has_exited"]
+        waitid = Mock(side_effect=[None, object()])
+        with patch.multiple(os, create=True, P_PID=1, WEXITED=2, WNOHANG=4, WNOWAIT=8, waitid=waitid):
+            self.assertFalse(observe(72))
+            self.assertTrue(observe(72))
+        self.assertEqual([call(1, 72, 14), call(1, 72, 14)], waitid.call_args_list)
+
     def test_forced_teardown_waits_for_live_workers_after_sending_sigkill(self):
         process = Mock(pid=72)
         stop = BOOTSTRAP["stop_verification_group"]
-        probe = Mock(side_effect=[True, False])
+        probe = Mock(side_effect=[True, True, False])
         with patch.dict(stop.__globals__, {"has_live_group_members": probe}), patch.object(
             os, "killpg"
         ) as send, patch.object(time, "monotonic", side_effect=[0, 45, 45, 46, 47, 49.5]), patch.object(
@@ -458,9 +491,10 @@ raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
         ) as pause:
             stop(process)
         self.assertEqual([call(72, signal.SIGTERM), call(72, signal.SIGKILL)], send.call_args_list)
-        self.assertEqual([call(72, 1), call(72, 0.5)], probe.call_args_list)
+        self.assertEqual([call(72, 1), call(72, 1), call(72, 0.5)], probe.call_args_list)
         pause.assert_called_once()
-        process.wait.assert_not_called()
+        process.poll.assert_not_called()
+        process.wait.assert_called_once_with(timeout=0)
 
     def test_unconfirmed_teardown_retains_snapshot_without_waiting_again(self):
         snapshots = []

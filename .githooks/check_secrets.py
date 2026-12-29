@@ -47,7 +47,7 @@ ENV_REFERENCE = re.compile(r"\$\{[A-Z_][A-Z_0-9]*:?-?\}")
 COMPOSE_SECRET_PATH = re.compile(r"/run/secrets/[a-zA-Z0-9_.-]+")
 SECRET_FILE_COMMAND = re.compile(r"""\$\(cat ["']?\$[A-Z_][A-Z_0-9]*_FILE["']?\)""")
 CODE_SUFFIXES = {".java", ".js", ".kt", ".py", ".ts"}
-YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<comment>(?<!\S)#)""")
+YAML_TOKEN = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')|(?P<mapping>:(?=[ \t]|$))|(?P<comment>(?<!\S)#)""")
 
 
 def yaml_value(value):
@@ -55,6 +55,27 @@ def yaml_value(value):
         if match["comment"]:
             return value[:match.start()].rstrip()
     return value
+
+
+def yaml_has_indented_scalar(lines, number, key_line):
+    indent = len(key_line) - len(key_line.lstrip(" "))
+    for index in range(number, len(lines)):
+        line = lines[index]
+        node = yaml_value(line.lstrip(" ")).rstrip()
+        if not node:
+            continue
+        if len(line) - len(line.lstrip(" ")) <= indent:
+            return False
+        # A collection has its own entries; only an indented scalar extends this credential.
+        if node.startswith(("[", "{")) or re.match(r"[?:-](?:[ \t]|$)", node):
+            return False
+        if node.startswith(("'", '"')):
+            quoted = YAML_TOKEN.match(node)
+            if quoted is None:
+                return True
+            return re.match(r"[ \t]*:(?=[ \t]|$)", node[quoted.end():]) is None
+        return not any(match["mapping"] for match in YAML_TOKEN.finditer(node))
+    return False
 
 
 def is_literal(value):
@@ -303,6 +324,9 @@ def scan(root):
                     value = yaml_value(value)
                 if is_literal_assignment(key, value, suffix, shell):
                     yield f"{name}:{number}: literal credential value"
+                    continue
+                if suffix in {".yaml", ".yml"} and yaml_has_indented_scalar(lines, number, line):
+                    yield f"{name}:{number}: multiline YAML credential value"
                     continue
             code_assignment = CODE_ASSIGNMENT.search(line) if suffix in CODE_SUFFIXES else None
             if ((code_assignment and is_literal(code_assignment[2]))
