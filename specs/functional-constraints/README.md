@@ -70,6 +70,8 @@ The [dependency proposal](../non-functional-constraints/dependencies.md#proposed
 
 For the first migration, propose storage for review identities and permitted content, dataset snapshots and import outcomes, and snapshot membership. Enforce uniqueness of the source record key, equivalent snapshot key, and snapshot/review pair in PostgreSQL. Use the same migration resources for integration tests. Keep migration credentials out of normal import and analysis configuration. A database command with a failed migration, invalid migration history, or a schema below its required version must fail before mutating application data.
 
+Provision database roles outside the schema migration. See [ADR 001](../../docs/adr/001-explicit-postgresql-migrations.md). The operator explicitly selects the migration action and database. Help and argument validation require no database connection. Give the application role access to the application data and read-only access to the migration history needed for validation. The application role cannot change schema objects or alter the migration history. Verify these permissions on PostgreSQL using each role's actual credentials.
+
 Verify initial migration, repeated startup and schema history validation under [AC-15](../delivery-plan.md#database-migration-acceptance). Test an upgrade from the previous schema version with representative existing data whenever a subsequent migration is added.
 
 ## Architecture notes

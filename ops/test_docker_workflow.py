@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,7 @@ class DockerWorkflowTest(unittest.TestCase):
         shutil.copy(ROOT / "compose.yaml", self.root)
         (self.root / "ops").mkdir()
         shutil.copy(ROOT / "ops" / "compose.sh", self.root / "ops")
+        shutil.copy(ROOT / "ops" / "test-db-roles.sql", self.root / "ops")
         docker = self.root / "docker"
         docker.write_text(DOCKER_STUB, encoding="utf-8")
         docker.chmod(0o755)
@@ -44,6 +46,10 @@ class DockerWorkflowTest(unittest.TestCase):
             env.pop(name, None)
         return subprocess.run(["make", target], cwd=self.root, env=env, capture_output=True, text=True)
 
+    def local_project(self):
+        digest = hashlib.sha256(os.fsencode(self.root.resolve())).hexdigest()
+        return f"ari-local-{digest[:16]}"
+
     def compose_prefix(self, project):
         return [
             "compose", "--project-name", project, "--project-directory", str(self.root.resolve()),
@@ -54,14 +60,30 @@ class DockerWorkflowTest(unittest.TestCase):
         result = self.run_make("status")
         self.assertEqual(0, result.returncode, result.stderr)
         call = json.loads(self.trace.read_text())
-        self.assertEqual([*self.compose_prefix("ari-local"), "ps", "--all"], call[0])
+        self.assertEqual([*self.compose_prefix(self.local_project()), "ps", "--all"], call[0])
+
+    def test_distinct_checkouts_use_distinct_local_projects(self):
+        original_root = self.root
+        first = self.run_make("status")
+        self.assertEqual(0, first.returncode, first.stderr)
+        alternate = original_root / "second checkout"
+        alternate.mkdir()
+        for filename in ("Makefile", "compose.yaml", "docker"):
+            shutil.copy(original_root / filename, alternate)
+        shutil.copytree(original_root / "ops", alternate / "ops")
+        self.root = alternate
+        second = self.run_make("status")
+        self.assertEqual(0, second.returncode, second.stderr)
+        projects = [json.loads(line)[0][2] for line in self.trace.read_text().splitlines()]
+        self.assertEqual(2, len(set(projects)))
+        self.assertEqual(self.local_project(), projects[-1])
 
     def test_run_starts_database_before_starting_service(self):
         result = self.run_make("run")
         self.assertEqual(0, result.returncode, result.stderr)
         first, second = [json.loads(line) for line in self.trace.read_text().splitlines()]
-        self.assertEqual([*self.compose_prefix("ari-local"), "up", "-d", "--wait", "--wait-timeout", "60", "postgres"], first[0])
-        self.assertEqual([*self.compose_prefix("ari-local"), "run", "--build", "--no-deps", "--rm", "service", "--help"], second[0])
+        self.assertEqual([*self.compose_prefix(self.local_project()), "up", "-d", "--wait", "--wait-timeout", "60", "postgres"], first[0])
+        self.assertEqual([*self.compose_prefix(self.local_project()), "run", "--build", "--no-deps", "--rm", "service", "--help"], second[0])
         secret = Path(first[1])
         self.assertTrue(first[2])
         self.assertEqual(0o600, stat.S_IMODE(secret.stat().st_mode))

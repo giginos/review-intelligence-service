@@ -18,9 +18,13 @@ public class AriApplication {
         if (args.length == 0 || (args.length == 1 && "--help".equals(args[0]))) {
             output.println("Aikanet Review Intelligence (ARI)");
             output.println();
-            output.println("Usage: java -jar review-intelligence.jar [--help]");
-            output.println("  --help  Show this help and exit.");
+            output.println("Usage: java -jar review-intelligence.jar [--help | migrate]");
+            output.println("  --help   Show this help and exit.");
+            output.println("  migrate  Apply and validate migrations on the selected PostgreSQL database.");
             return 0;
+        }
+        if (args.length == 1 && "migrate".equals(args[0])) {
+            return MigrationCommand.run(System::getenv, output, errors);
         }
         errors.println("Unsupported arguments. Use --help.");
         return 2;

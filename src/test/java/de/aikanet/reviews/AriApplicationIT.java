@@ -2,6 +2,9 @@ package de.aikanet.reviews;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -14,23 +17,43 @@ class AriApplicationIT {
 
     @Test
     void packagedApplicationShowsHelpFromAnEmptyWorkingDirectory(@TempDir Path directory) throws Exception {
+        CommandResult result = run(directory, Map.of(), "--help");
+        assertEquals(0, result.exitCode(), result.errors());
+        assertTrue(result.output().contains("Usage:"));
+        assertEquals("", result.errors());
+    }
+
+    @Test
+    void packagedMigrationRequiresAnExplicitDatabase(@TempDir Path directory) throws Exception {
+        CommandResult result = run(directory, Map.of(), "migrate");
+        assertEquals(2, result.exitCode());
+        assertEquals("", result.output());
+        assertTrue(result.errors().contains("Migration database configuration is required."));
+    }
+
+    static CommandResult run(Path directory, Map<String, String> environment, String... arguments) throws Exception {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Path jar = Path.of(System.getProperty("ari.application.jar")).toAbsolutePath();
         Path output = directory.resolve("stdout");
         Path errors = directory.resolve("stderr");
-        Process process = new ProcessBuilder(java.toString(), "-jar", jar.toString(), "--help")
+        var command = new ArrayList<>(List.of(java.toString(), "-jar", jar.toString()));
+        command.addAll(List.of(arguments));
+        ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(directory.toFile())
                 .redirectOutput(output.toFile())
-                .redirectError(errors.toFile())
-                .start();
+                .redirectError(errors.toFile());
+        builder.environment().keySet().removeIf(key -> key.startsWith("ARI_MIGRATION_"));
+        builder.environment().putAll(environment);
+        Process process = builder.start();
 
         try {
             assertTrue(process.waitFor(20, TimeUnit.SECONDS), "CLI did not exit");
-            assertEquals(0, process.exitValue(), Files.readString(errors));
-            assertTrue(Files.readString(output).contains("Usage:"));
-            assertEquals("", Files.readString(errors));
+            return new CommandResult(process.exitValue(), Files.readString(output), Files.readString(errors));
         } finally {
             process.destroyForcibly();
         }
+    }
+
+    record CommandResult(int exitCode, String output, String errors) {
     }
 }

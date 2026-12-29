@@ -1,8 +1,13 @@
 #!/bin/sh
 set -eu
 
-CDPATH= cd "$(dirname "$0")/.."
-root=$(pwd -P)
+# Preserve trailing newlines in checkout paths.
+path_end='
+.'
+script_directory=$(dirname "$0" && printf .)
+CDPATH= cd "${script_directory%"$path_end"}/.."
+root_with_sentinel=$(pwd -P && printf .)
+root=${root_with_sentinel%"$path_end"}
 umask 077
 
 compose() {
@@ -56,7 +61,8 @@ cleanup_test_project() {
 
 action=$1
 shift
-project=ari-local
+checkout_digest=$(printf '%s' "$root" | openssl dgst -sha256 -r)
+project="ari-local-$(printf '%.16s' "$checkout_digest")"
 ARI_DB_PASS_FILE="$root/.ari-local/postgres-password"
 export ARI_DB_PASS_FILE
 
@@ -64,7 +70,11 @@ case "$action" in
     run)
         prepare_local_secret
         start_postgres
-        compose run --build --no-deps --rm service "$@"
+        if [ "$#" -eq 1 ] && [ "$1" = migrate ]; then
+            compose run --build --no-deps --rm -e ARI_MIGRATION_URL -e ARI_MIGRATION_PASSWORD service "$@"
+        else
+            compose run --build --no-deps --rm service "$@"
+        fi
         ;;
     integration-test)
         project="ari-test-$(openssl rand -hex 8)"
@@ -75,12 +85,15 @@ case "$action" in
         trap 'exit 1' HUP INT TERM
         openssl rand -hex 32 > "$ARI_DB_PASS_FILE"
         start_postgres
-        compose exec -T postgres sh -ec '
+        ARI_TEST_MIGRATOR_PASS=$(openssl rand -hex 32)
+        ARI_TEST_APP_PASS=$(openssl rand -hex 32)
+        export ARI_TEST_MIGRATOR_PASS ARI_TEST_APP_PASS
+        compose exec -T -e ARI_TEST_MIGRATOR_PASS -e ARI_TEST_APP_PASS postgres sh -ec '
             PGPASSWORD=$(cat "$POSTGRES_PASSWORD_FILE")
             export PGPASSWORD
-            exec psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -w -c "\conninfo"
-        '
-        compose run --build --no-deps --rm tests
+            exec psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -w -v ON_ERROR_STOP=1
+        ' < "$root/ops/test-db-roles.sql"
+        compose run --build --no-deps --rm -e ARI_TEST_MIGRATOR_PASS -e ARI_TEST_APP_PASS tests
         ;;
     stop) compose down ;;
     status) compose ps --all ;;
