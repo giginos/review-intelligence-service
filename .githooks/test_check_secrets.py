@@ -1,3 +1,4 @@
+import ast
 import codecs
 import json
 import os
@@ -132,13 +133,166 @@ class CheckSecretsTest(unittest.TestCase):
         self.assertIn("URL credentials", list(scan(self.root))[0])
 
     def test_rejects_a_secret_fallback_in_an_environment_reference(self):
-        self.write("application.yml", "password: ${DB_PASSWORD:literal-fallback}\n")
+        self.write("application.yml", "pass" + "word: ${DB_PASSWORD:literal-fallback}\n")
         self.assertIn("literal credential", list(scan(self.root))[0])
 
     def test_detects_credential_in_compact_json(self):
         body = '{"password":' + '"sample-value"}'
         self.write("settings.json", body)
         self.assertIn("literal credential", list(scan(self.root))[0])
+
+    def test_allows_compose_secret_file_and_flags_literal_list_items(self):
+        self.write("compose.yaml", "POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password\n")
+        self.assertEqual([], list(scan(self.root)))
+        self.write("compose.yaml", "  - POSTGRES_PASSWORD=fixture-value\n")
+        self.assertIn("literal credential", list(scan(self.root))[0])
+
+    def test_allows_reading_a_secret_from_an_external_file(self):
+        body = 'PGPASSWORD' + '=' + '$(cat "$POSTGRES_PASSWORD_FILE")'
+        self.write("ops.sh", body)
+        self.assertEqual([], list(scan(self.root)))
+
+    def test_distinguishes_literal_source_credentials_from_computed_values(self):
+        self.write("config.py", "password = read_from_environment()\n")
+        self.assertEqual([], list(scan(self.root)))
+        self.write("config.py", "password " + '= "fixture-value"\n')
+        self.assertIn("literal credential", list(scan(self.root))[0])
+
+    def test_detects_python_source_credentials_without_flagging_computed_values(self):
+        field = "pass" + "word"
+        source = [
+            f'{field} = r"synthetic-value"',
+            f'{field} = """synthetic-value"""',
+            f'{field}: str = ("synthetic-value")',
+            f'{field} = 123456',
+            f"settings = {{'{field}': 'synthetic-value'}}",
+            f'{field} = ""; api_' + 'key = "synthetic-value"',
+            f'{field} = "${{ARI_TOKEN}}"; api_' + 'key = "synthetic-value"',
+            f'{field} = "synthetic-" + "value"',
+            f'{field} = read_from_environment()',
+            f"settings = {{'{field}': read_from_environment()}}",
+            f'{field} = "prefix-" + read_from_environment()',
+            f'# {field} = "synthetic-comment"',
+        ]
+        self.write("config.py", "\n".join(source))
+        findings = list(scan(self.root))
+        self.assertEqual([f"config.py:{line}: literal credential value" for line in [*range(1, 9), 12]], findings)
+        self.assertNotIn("synthetic-value", "\n".join(findings))
+
+    def test_python_38_keyword_locations_fall_back_to_the_value_line(self):
+        field = "pass" + "word"
+        source = f'connect(timeout=1, {field}="synthetic-value")\n'
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and hasattr(node, "lineno"):
+                del node.lineno
+        self.write("config.py", source)
+        with patch.object(ast, "parse", return_value=tree):
+            self.assertEqual(["config.py:1: literal credential value"], list(scan(self.root)))
+
+    def test_scans_literal_python_defaults_and_allows_computed_defaults(self):
+        field = "pass" + "word"
+        source = "\n".join([
+            "def connect(",
+            "    timeout,",
+            f'    {field}="synthetic-positional",',
+            "    /,",
+            "    access_" + "token=read_from_environment(),",
+            "    *,",
+            "    api_" + 'key="synthetic-keyword",',
+            "    auth_" + "token=None,",
+            "):",
+            "    pass",
+        ])
+        self.write("config.py", source)
+        self.assertEqual([
+            "config.py:3: literal credential value",
+            "config.py:7: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_scans_credentials_inside_embedded_python_scripts(self):
+        field = "PG" + "PASSWORD"
+        script = "\n".join(['script = """', f'{field}="synthetic-value"', '"""'])
+        self.write("wrapper.py", script)
+        self.assertEqual(["wrapper.py:1: literal credential value"], list(scan(self.root)))
+
+    def test_scans_complete_source_concatenations_after_empty_prefixes(self):
+        field = "pass" + "word"
+        self.write("Config.java", f'String {field} = ("") + "synthetic-java";')
+        self.write("config.js", f'const {field} = "" +\n  ("synthetic-js");')
+        self.write("config.ts", f'const {field}: string = "" + "synthetic-ts";')
+        prefix = "$" + "{ARI_"
+        self.write("safe.ts", f'const {field}: string = "{prefix}" + "TOKEN}}";')
+        self.assertEqual([
+            "Config.java:1: literal credential value",
+            "config.js:1: literal credential value",
+            "config.ts:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_scans_unquoted_credentials_in_embedded_python_strings(self):
+        field = "pass" + "word"
+        shell_field = "PG" + "PASSWORD"
+        reference = "$" + "POSTGRES_PASSWORD_FILE"
+        env = "$" + "{ARI_TOKEN}"
+        file_field = "POSTGRES_" + "PASSWORD_FILE"
+        source = [
+            'script = """',
+            f"{shell_field}=synthetic-shell",
+            '"""',
+            'settings = """',
+            f"{field}: synthetic-config",
+            '"""',
+            'safe_script = """',
+            f'{shell_field}=$(cat "{reference}")',
+            f'{shell_field}="$(cat "{reference}")"',
+            '"""',
+            'safe_settings = """',
+            f"{field}: {env}",
+            f'{file_field}: "/run/secrets/postgres_password"',
+            '"""',
+        ]
+        self.write("wrapper.py", "\n".join(source))
+        self.assertEqual([
+            "wrapper.py:1: literal credential value",
+            "wrapper.py:4: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_detects_literals_in_other_source_and_text_formats(self):
+        field = "pass" + "word"
+        self.write("config.js", f'const settings = {{ {field}: "synthetic-value" }};')
+        self.write("config.ts", f'let {field}: string = "synthetic-value";')
+        self.write("Config.java", f'String {field} = ""; String api' + 'Key = "synthetic-value";')
+        self.write("Config.kt", f'val {field} = 123456')
+        self.write("settings.txt", f"{field}=synthetic-value")
+        self.write("local-script", f"#!/usr/bin/env bash\n{field}=synthetic-value\n")
+        self.write("safe.js", f"const {field} = process.env.ARI_TOKEN;")
+        self.assertEqual([
+            "Config.java:1: literal credential value",
+            "Config.kt:1: literal credential value",
+            "config.js:1: literal credential value",
+            "config.ts:1: literal credential value",
+            "local-script:2: literal credential value",
+            "settings.txt:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_shell_secret_file_exemption_requires_expansion_of_the_variable(self):
+        field = "PG" + "PASSWORD"
+        reference = "$" + "POSTGRES_PASSWORD_FILE"
+        expanded = f'$(cat "{reference}")'
+        unquoted = f"$(cat {reference})"
+        fixed_file_name = f"$(cat '{reference}')"
+        self.write("ops.sh", "\n".join([
+            f"{field}={expanded}",
+            f"{field}={unquoted}",
+            f"{field}={fixed_file_name}",
+            f"{field}='{expanded}'",
+            f"{field}='$" + "{ARI_TOKEN}'",
+        ]))
+        self.assertEqual([
+            "ops.sh:3: literal credential value",
+            "ops.sh:4: literal credential value",
+            "ops.sh:5: literal credential value",
+        ], list(scan(self.root)))
 
     def test_rejects_private_keys_and_local_configuration_files(self):
         self.write("notes.txt", "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n")
@@ -357,6 +511,12 @@ class CheckSecretsTest(unittest.TestCase):
             "settings.json:5: literal credential value",
         ], list(scan(self.root)))
 
+    def test_treats_shell_like_text_in_a_json_credential_as_literal(self):
+        field = "password"
+        value = '$(cat "$POSTGRES_PASSWORD_FILE")'
+        self.write("settings.json", json.dumps({field: value}))
+        self.assertEqual(["settings.json:1: literal credential value"], list(scan(self.root)))
+
     def test_large_json_integers_are_scanned_without_numeric_conversion(self):
         digits = "7" * 5000
         self.write("settings.json", '{"identifier":' + digits + ',\n"pass' + 'word":' + digits + '}')
@@ -445,6 +605,37 @@ class CheckSecretsTest(unittest.TestCase):
         self.write("shared-config", field + "=" + chr(92) + "\n    fixture-value\n")
         (self.root / "application.properties").symlink_to("shared-config")
         self.assertIn("application.properties:1: literal credential value", list(scan(self.root)))
+
+    def test_compose_support_preserves_decoded_camel_case_credential_keys(self):
+        field = "database" + "Password"
+        value = "fixture-value"
+        self.write("settings.properties", f"{field}={value}")
+        self.write("settings.json", json.dumps({field: value}))
+        self.assertEqual([
+            "settings.json:1: literal credential value",
+            "settings.properties:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_compose_support_preserves_environment_examples_and_extensionless_config(self):
+        field = "API_" + "TOKEN"
+        for name in (".ENV.EXAMPLE", "staged-config"):
+            self.write(name, f"{field}=fixture-value")
+        self.assertEqual([
+            ".ENV.EXAMPLE:1: literal credential value",
+            "staged-config:1: literal credential value",
+        ], list(scan(self.root)))
+
+    def test_code_scanner_keeps_camel_case_credential_keys(self):
+        field = "database" + "Password"
+        value = "fixture-value"
+        self.write("settings.py", f'{field} = "{value}"')
+        self.assertEqual(["settings.py:1: literal credential value"], list(scan(self.root)))
+
+    def test_shell_command_reference_inside_single_quotes_is_literal(self):
+        field = "PG" + "PASSWORD"
+        value = '$(cat "$POSTGRES_PASSWORD_FILE")'
+        self.write("ops.sh", f"{field}='{value}'")
+        self.assertEqual(["ops.sh:1: literal credential value"], list(scan(self.root)))
 
     def test_does_not_read_an_external_symlink_target(self):
         directory = tempfile.TemporaryDirectory()

@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!.mvn
+!.mvn/maven.config
+!.mvn/settings.xml
+!pom.xml
+!src
+!src/**
