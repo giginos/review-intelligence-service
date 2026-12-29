@@ -52,6 +52,27 @@ class StagedSnapshotTest(unittest.TestCase):
         self.assertEqual(b"staged\n", (self.snapshot / "filtered.txt").read_bytes())
         self.assertEqual(0o755, (self.snapshot / script.name).stat().st_mode & 0o777)
 
+    def test_materializes_distinct_directory_names_only_when_the_filesystem_preserves_them(self):
+        fixture = self.repo / "fixture"
+        fixture.write_text("staged\n")
+        oid = self.git("hash-object", "-w", fixture.name).decode().strip()
+        paths = ("Docs/readme.md", "docs/notes.md")
+        for path in paths:
+            self.git("update-index", "--add", "--cacheinfo", f"100644,{oid},{path}")
+        self.assertEqual(list(paths), self.git("ls-files", "-z").decode().split("\0")[:-1])
+
+        probe = self.snapshot / "Probe"
+        probe.mkdir()
+        aliases_case = (self.snapshot / "probe").is_dir()
+        probe.rmdir()
+        if aliases_case:
+            with self.assertRaisesRegex(ValueError, "collide on the snapshot filesystem"):
+                materialize(self.repo, self.snapshot, env=self.git_env)
+        else:
+            materialize(self.repo, self.snapshot, env=self.git_env)
+            for path in paths:
+                self.assertEqual("staged\n", (self.snapshot / path).read_text())
+
     def test_materializes_original_blob_when_a_local_replacement_exists(self):
         item = self.repo / "example.txt"
         item.write_text("original\n")
@@ -553,6 +574,32 @@ wait
         installer = local_checks.split("```sh\n", 1)[1].split("```", 1)[0]
         return subprocess.run(["sh", "-c", installer], cwd=checkout or self.repo, env=env or self.git_env,
                               capture_output=True, text=True, timeout=10)
+
+    def test_installer_refuses_unsupported_python_before_writing_config(self):
+        self.stage_reviewed_hook()
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+        shim_dir = self.repo.parent / "older-python"
+        shim_dir.mkdir()
+        python = shim_dir / "python3"
+        python.write_text("""#!/bin/sh
+if [ "$3" = -c ]; then
+    case "$4" in
+        *sys.version_info*) exit 1 ;;
+    esac
+fi
+exec "$ARI_TEST_PYTHON" "$@"
+""")
+        python.chmod(0o755)
+        env = dict(self.git_env, ARI_TEST_PYTHON=sys.executable,
+                   PATH=str(shim_dir) + os.pathsep + self.git_env["PATH"])
+
+        result = self.run_installer(env=env)
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("requires Python 3.8", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
 
     def test_installer_and_bootstrap_preserve_a_trailing_newline_in_the_checkout(self):
         self.stage_reviewed_hook()

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from check_secrets import property_records, scan
 
@@ -188,6 +189,24 @@ class CheckSecretsTest(unittest.TestCase):
             "settings.xml:4: literal credential value",
         ], list(scan(self.root)))
 
+    def test_maven_environment_references_preserve_original_variable_case(self):
+        field = "password"
+        reference = "$" + "{env.ari_MixedCase}"
+        self.write("settings.xml", f"<settings><{field}>{reference}</{field}></settings>")
+        self.assertEqual([], list(scan(self.root)))
+
+    def test_xml_preserves_quotes_in_credential_values(self):
+        field = "password"
+        reference = "$" + "{env.ARI_TOKEN}"
+        self.write("settings.xml", f"""<settings>
+  <{field}>""</{field}>
+  <{field}> &quot;{reference}&quot; </{field}>
+</settings>""")
+        self.assertEqual([
+            "settings.xml:2: literal credential value",
+            "settings.xml:3: literal credential value",
+        ], list(scan(self.root)))
+
     def test_xml_reads_credentials_as_an_xml_reader_does(self):
         field = "password"
         xml = "\n".join([
@@ -312,6 +331,23 @@ class CheckSecretsTest(unittest.TestCase):
         value = '$(cat "$POSTGRES_PASSWORD_FILE")'
         self.write("settings.json", json.dumps({field: value}))
         self.assertEqual(["settings.json:1: literal credential value"], list(scan(self.root)))
+
+    def test_large_json_integers_are_scanned_without_numeric_conversion(self):
+        digits = "7" * 5000
+        self.write("settings.json", '{"identifier":' + digits + ',\n"pass' + 'word":' + digits + '}')
+        loads = json.loads
+
+        def limited_int(value):
+            if len(value) > 4300:
+                raise ValueError("fixture exceeds the integer conversion limit")
+            return int(value)
+
+        def limited_loads(value, **kwargs):
+            kwargs.setdefault("parse_int", limited_int)
+            return loads(value, **kwargs)
+
+        with patch.object(json, "loads", side_effect=limited_loads):
+            self.assertEqual(["settings.json:2: literal credential value"], list(scan(self.root)))
 
     def test_rejects_maven_and_postgres_local_credential_paths(self):
         for name in (".m2/settings.xml", "maven/settings-security.xml", ".pgpass", "db/pgpass.conf"):

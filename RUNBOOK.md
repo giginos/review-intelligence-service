@@ -4,7 +4,7 @@ The Make targets use this checkout’s `compose.yaml` and an empty Compose envir
 
 ## Requirements
 
-Start Docker Desktop or a local Docker Engine with Docker Compose v2. Install GNU Make and OpenSSL on the host. The Compose workflow uses published image digests for Maven 3.10.3 with Corretto 25, the Corretto 25 runtime and PostgreSQL 18.7. Host Java and Maven are only needed for the non-Docker build. The local Git hook additionally uses Python 3.
+Start Docker Desktop or a local Docker Engine with Docker Compose v2. Install GNU Make and OpenSSL on the host. The Compose workflow uses published image digests for Maven 3.10.3 with Corretto 25, the Corretto 25 runtime and PostgreSQL 18.7. Host Java and Maven are only needed for the non-Docker build. The local Git hook additionally requires Python 3.8 or newer on a POSIX system.
 
 ## Run the service
 

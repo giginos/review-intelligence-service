@@ -16,11 +16,15 @@ For the automated Docker workflow, run `make run` or `make integration-test`. Se
 
 ## Local commit checks
 
-With Python 3 and the Docker prerequisites in the [runbook](RUNBOOK.md), install the reviewed hook outside the checkout:
+With Python 3.8 or newer on a POSIX system and the Docker prerequisites in the [runbook](RUNBOOK.md), install the reviewed hook outside the checkout:
 
 ```sh
 (
     set -eu
+    if ! python3 -I -B -c 'import os, sys; sys.exit(not (os.name == "posix" and sys.version_info >= (3, 8)))'; then
+        printf '%s\n' 'The ARI hook requires Python 3.8 or newer on a POSIX system.' >&2
+        exit 1
+    fi
     path_end='
 .'
     capture_path() {
