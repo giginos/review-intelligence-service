@@ -707,6 +707,28 @@ wait
                 self.assertEqual(before, config.read_bytes())
                 self.assertFalse((destination / "pre-commit").exists())
 
+    def test_installer_preserves_receive_hooks_resolved_from_git_directory(self):
+        self.stage_reviewed_hook()
+        self.git("config", "core.hooksPath", "custom hooks")
+        git_dir = self.repo / ".git"
+        receive_dir = git_dir / "custom hooks"
+        receive_dir.mkdir()
+        hook = receive_dir / "pre-receive"
+        hook.write_text("#!/bin/sh\n: > received-marker\n")
+        hook.chmod(0o755)
+        self.git("push", "--quiet", ".", "HEAD:refs/heads/fixture-received")
+        self.assertTrue((git_dir / "received-marker").is_file())
+        self.assertFalse((self.repo / "custom hooks").exists())
+        before = (git_dir / "config").read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("would disable the existing hook", result.stderr)
+        self.assertIn("pre-receive", result.stderr)
+        self.assertEqual(before, (git_dir / "config").read_bytes())
+        self.assertFalse((git_dir / "ari-hooks").exists())
+
     def test_installer_preserves_active_hooks_in_effective_directory(self):
         self.stage_reviewed_hook()
         active = self.repo / "configured hooks"
