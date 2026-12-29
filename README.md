@@ -14,6 +14,10 @@ Verification runs the unit and integration suites and enforces the unit-only lin
 
 For the automated Docker workflow, run `make run` or `make integration-test`. See the [runbook](RUNBOOK.md) for setup, generated local credentials, and cleanup.
 
+## GitHub verification
+
+GitHub Actions runs `ARI Verify` on pull requests, including PRs in a stack. During rollout, activate the `main` requirement after a successful GitHub Actions run and after the open stack reports the check. See the [repository rules](https://github.com/giginos/review-intelligence-service/rules) for active merge requirements. Run the same verification locally with `sh .github/ci/verify.sh`. See [ENG-008](specs/non-functional-constraints/engineering-quality.md) for the merge requirement.
+
 ## Local commit checks
 
 With Python 3.8 or newer on a POSIX system and the Docker prerequisites in the [runbook](RUNBOOK.md), install the reviewed hook outside the checkout:

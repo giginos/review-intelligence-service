@@ -1,0 +1,33 @@
+name: Pull request verification
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: ari-verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ARI Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact pull request merge commit
+        shell: bash
+        run: |
+          case ${#GITHUB_SHA} in
+            40) object_format=sha1 ;;
+            64) object_format=sha256 ;;
+            *) exit 1 ;;
+          esac
+          git init --quiet --object-format="$object_format" .
+          git fetch --no-tags --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_SHA}"
+          test "$(git rev-parse FETCH_HEAD)" = "${GITHUB_SHA}"
+          git -c advice.detachedHead=false checkout --detach FETCH_HEAD
+      - name: Run unit tests, integration tests, and coverage checks
+        shell: bash
+        run: sh .github/ci/verify.sh
