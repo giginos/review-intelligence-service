@@ -164,19 +164,24 @@ def xml_findings(contents, suffix):
         parser = expat.ParserCreate(namespace_separator="}")
         fields = []
         parsed_literals = Counter()
+        parsed_patterns = set()
 
-        def start_element(name, _attributes):
+        def start_element(name, attributes):
             tag = name.rsplit("}", 1)[-1].casefold()
-            fields.append((parser.CurrentLineNumber, []) if tag in XML_CREDENTIAL_TAGS else None)
+            number = parser.CurrentLineNumber
+            fields.append((number, tag, []))
+            parsed_patterns.update((number, label) for label in matching_patterns(*attributes.values()))
 
         def characters(text):
-            if fields and fields[-1] is not None:
-                fields[-1][1].append(text)
+            if fields:
+                fields[-1][2].append(text)
 
         def end_element(_name):
-            field = fields.pop()
-            if field and is_literal("".join(field[1])):
-                parsed_literals[field[0]] += 1
+            number, tag, pieces = fields.pop()
+            value = "".join(pieces)
+            parsed_patterns.update((number, label) for label in matching_patterns(value))
+            if tag in XML_CREDENTIAL_TAGS and is_literal(value):
+                parsed_literals[number] += 1
 
         def reject_document_type(name, *_details):
             raise XmlDocumentType(name)
@@ -200,6 +205,7 @@ def xml_findings(contents, suffix):
         else:
             # Keep raw findings in comments and text, and avoid re-reporting parsed elements.
             literals |= parsed_literals
+            yield from sorted(parsed_patterns)
 
     for number in sorted(literals.elements()):
         yield number, "literal credential value"
@@ -257,10 +263,12 @@ def scan(root):
             continue
         contents = contents.replace("\r\n", "\n").replace("\r", "\n")
         lines = contents.split("\n")
+        raw_patterns = set()
         for number, line in enumerate(lines, start=1):
             if suffix == ".properties":
                 continue
             for label in matching_patterns(line):
+                raw_patterns.add((number, label))
                 yield f"{name}:{number}: {label}"
             if suffix == ".json":
                 continue
@@ -279,10 +287,13 @@ def scan(root):
 
         if suffix == ".properties":
             for number, finding in properties_findings(lines):
+                if finding in PATTERNS:
+                    raw_patterns.add((number, finding))
                 yield f"{name}:{number}: {finding}"
 
         for number, finding in xml_findings(contents, suffix):
-            yield f"{name}:{number}: {finding}"
+            if (number, finding) not in raw_patterns:
+                yield f"{name}:{number}: {finding}"
 
 
 if __name__ == "__main__":

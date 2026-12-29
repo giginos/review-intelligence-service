@@ -173,6 +173,25 @@ class CheckSecretsTest(unittest.TestCase):
             "settings.config:5: literal credential value",
         ], list(scan(self.root)))
 
+    def test_xml_detects_credential_patterns_after_decoding_entities(self):
+        token = "gh" + "p_" + ("t" * 36)
+        hidden_token = "&#x67;" + token[1:]
+        authority = "fixture-user&#58;fixture-value&#64;example.invalid"
+        self.write("settings.xml", "\n".join([
+            "<settings>",
+            "  <url>https://" + authority + "</url>",
+            f'  <entry label="{hidden_token}"/>',
+            f"  <metadata>{token}</metadata>",
+            "</settings>",
+        ]))
+        findings = list(scan(self.root))
+        self.assertEqual(3, len(findings))
+        self.assertCountEqual([
+            "settings.xml:2: URL credentials",
+            "settings.xml:3: token pattern",
+            "settings.xml:4: token pattern",
+        ], findings)
+
     def test_xml_preserves_raw_findings_in_comments_and_text(self):
         field = "password"
         value = "fixture-value"

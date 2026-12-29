@@ -248,10 +248,11 @@ while True:
         cancellation_signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
         previous = {sig: signal.getsignal(sig) for sig in cancellation_signals}
         try:
-            for sig in cancellation_signals:
-                signal.signal(sig, BOOTSTRAP["interrupt"])
             for index, sig in enumerate(cancellation_signals):
                 with self.subTest(signal=sig):
+                    cancellation = BOOTSTRAP["Cancellation"]()
+                    for installed in cancellation_signals:
+                        signal.signal(installed, cancellation.record)
                     ready = self.snapshot / f"ready-{index}"
                     cleaned = self.snapshot / f"cleaned-{index}"
                     command = [sys.executable, "-I", "-B", "-c", worker, str(ready), str(cleaned)]
@@ -271,12 +272,12 @@ while True:
                     try:
                         with patch.object(subprocess, "Popen", side_effect=launch):
                             with self.assertRaises(SystemExit) as result:
-                                BOOTSTRAP["run_step"](command, self.snapshot, self.git_env)
+                                BOOTSTRAP["run_step"](command, self.snapshot, self.git_env, cancellation)
                         self.assertEqual(128 + sig, result.exception.code)
                         self.assertEqual(self.snapshot.resolve(), Path(cleaned.read_text()))
                         self.assertEqual(0, child.poll())
                         for installed in cancellation_signals:
-                            self.assertIs(BOOTSTRAP["interrupt"], signal.getsignal(installed))
+                            self.assertEqual(cancellation.record, signal.getsignal(installed))
                     finally:
                         if child is not None and child.poll() is None:
                             child.kill()
@@ -296,19 +297,131 @@ while True:
             attempts += 1
             return popen(*args, **kwargs)
 
+        cancellation = BOOTSTRAP["Cancellation"]()
         with self.assertRaises(FileNotFoundError):
-            BOOTSTRAP["run_step"](command, self.snapshot, self.git_env)
+            BOOTSTRAP["run_step"](command, self.snapshot, self.git_env, cancellation)
         previous = signal.getsignal(signal.SIGINT)
-        signal.signal(signal.SIGINT, BOOTSTRAP["interrupt"])
+        signal.signal(signal.SIGINT, cancellation.record)
         try:
             with patch.object(subprocess, "Popen", side_effect=interrupted_launch):
                 with self.assertRaises(SystemExit) as result:
-                    BOOTSTRAP["run_step"](command, self.snapshot, self.git_env)
+                    BOOTSTRAP["run_step"](command, self.snapshot, self.git_env, cancellation)
             self.assertEqual(130, result.exception.code)
             self.assertEqual(1, attempts)
-            self.assertIs(BOOTSTRAP["interrupt"], signal.getsignal(signal.SIGINT))
+            self.assertEqual(cancellation.record, signal.getsignal(signal.SIGINT))
         finally:
             signal.signal(signal.SIGINT, previous)
+
+    def run_fixture_main(self, verify):
+        signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+        previous = {sig: signal.getsignal(sig) for sig in signals}
+        main = BOOTSTRAP["main"]
+        try:
+            with patch.dict(main.__globals__, {"verify_commit": verify}), patch.object(
+                subprocess, "check_output", return_value=str(self.repo) + "\n"
+            ):
+                try:
+                    return main()
+                except SystemExit as error:
+                    return error.code
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+
+    def test_cancellation_after_verifier_exit_keeps_snapshot_for_worker(self):
+        cleaned = self.repo.parent / "worker-cleaned"
+        ready = self.repo.parent / "worker-ready"
+        worker = """
+from pathlib import Path
+import signal
+import sys
+import time
+
+def finish(*_):
+    time.sleep(0.1)
+    if Path.cwd().is_dir():
+        Path(sys.argv[2]).touch()
+    raise SystemExit(0)
+
+signal.signal(signal.SIGTERM, finish)
+signal.alarm(8)
+Path(sys.argv[1]).touch()
+while True:
+    signal.pause()
+"""
+        leader = """
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+subprocess.Popen([sys.executable, "-c", *sys.argv[1:]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+deadline = time.monotonic() + 5
+while not Path(sys.argv[2]).exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+raise SystemExit(0 if Path(sys.argv[2]).exists() else 1)
+"""
+        popen = subprocess.Popen
+        running = []
+        snapshots = []
+
+        class SignalAtHandoff:
+            def __init__(self, process):
+                self.process = process
+
+            def __enter__(self):
+                self.process.__enter__()
+                return self
+
+            def __exit__(self, *exc):
+                signal.raise_signal(signal.SIGINT)
+                return self.process.__exit__(*exc)
+
+            def __getattr__(self, name):
+                return getattr(self.process, name)
+
+        def launch(*args, **kwargs):
+            process = popen(*args, **kwargs)
+            running.append(process)
+            return SignalAtHandoff(process)
+
+        def verify(_repo, snapshot, *args):
+            snapshots.append(snapshot)
+            command = [sys.executable, "-c", leader, worker, str(ready), str(cleaned)]
+            BOOTSTRAP["run_step"](command, snapshot, self.git_env, *args)
+
+        try:
+            with patch.object(subprocess, "Popen", side_effect=launch):
+                result = self.run_fixture_main(verify)
+            self.assertTrue(ready.is_file())
+            self.assertEqual(130, result)
+            self.assertTrue(cleaned.is_file())
+            self.assertFalse(snapshots[0].exists())
+        finally:
+            for process in running:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
+
+    def test_second_signal_during_snapshot_removal_keeps_first_status(self):
+        snapshots = []
+        rmtree = shutil.rmtree
+
+        def verify(_repo, snapshot, *_):
+            snapshots.append(snapshot)
+            signal.raise_signal(signal.SIGINT)
+
+        def remove(path, *args, **kwargs):
+            if Path(path) in snapshots:
+                signal.raise_signal(signal.SIGTERM)
+            return rmtree(path, *args, **kwargs)
+
+        with patch.object(shutil, "rmtree", side_effect=remove):
+            result = self.run_fixture_main(verify)
+        self.assertEqual(130, result)
+        self.assertFalse(snapshots[0].exists())
 
     def test_installed_hook_waits_for_build_cleanup_when_terminated(self):
         self.assert_hook_waits_for_cleanup("""
@@ -393,6 +506,74 @@ wait
         installer = local_checks.split("```sh\n", 1)[1].split("```", 1)[0]
         return subprocess.run(["sh", "-c", installer], cwd=checkout or self.repo, env=env or self.git_env,
                               capture_output=True, text=True, timeout=10)
+
+    def test_installer_leaves_shared_config_alone_when_a_branch_include_controls_hooks(self):
+        self.stage_reviewed_hook()
+        self.git("branch", "-M", "main")
+        include = self.repo / "branch-hooks.conf"
+        include.write_text("[core]\n    hooksPath = included-hooks\n")
+        self.git("config", "--local", "core.hooksPath", "original-hooks")
+        self.git("config", "--local", "--add", "includeIf.onbranch:main.path", str(include))
+        self.assertEqual(b"included-hooks", self.git("config", "--get", "core.hooksPath").strip())
+        config = self.repo / ".git" / "config"
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("A Git config include controls core.hooksPath", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
+        self.assertEqual(b"original-hooks", self.git(
+            "config", "--local", "--no-includes", "--get", "core.hooksPath"
+        ).strip())
+        self.git("switch", "--quiet", "-c", "another-branch")
+        self.assertEqual(b"original-hooks", self.git("config", "--get", "core.hooksPath").strip())
+
+    def test_installer_does_not_change_hooks_when_an_inactive_branch_has_an_override(self):
+        self.stage_reviewed_hook()
+        self.git("branch", "-M", "main")
+        self.git("branch", "other")
+        other_hooks = self.repo / "other-hooks"
+        other_hooks.mkdir()
+        original = other_hooks / "commit-msg"
+        original.write_text("#!/bin/sh\nexit 0\n")
+        original.chmod(0o755)
+        include = self.repo / "other-config"
+        include.write_text("[core]\n    hooksPath = other-hooks\n")
+        self.git("config", "--local", "--add", "includeIf.onbranch:other.path", str(include))
+        config = self.repo / ".git" / "config"
+        with config.open("a") as file:
+            file.write("[core]\n    abbrev = 12\n")
+        self.git("switch", "--quiet", "other")
+        self.assertEqual(b"other-hooks", self.git("config", "--get", "core.hooksPath").strip())
+        self.git("switch", "--quiet", "main")
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("Branch-conditional Git config", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertTrue(os.access(original, os.X_OK))
+        self.git("switch", "--quiet", "other")
+        self.assertEqual(b"other-hooks", self.git("config", "--get", "core.hooksPath").strip())
+
+    def test_installer_leaves_worktree_config_alone_when_an_include_controls_hooks(self):
+        self.stage_reviewed_hook()
+        self.git("config", "--local", "extensions.worktreeConfig", "true")
+        include = self.repo / "worktree-include.conf"
+        include.write_text("[core]\n    hooksPath = included-hooks\n")
+        self.git("config", "--worktree", "--add", "include.path", str(include))
+        config = self.repo / ".git" / "config.worktree"
+        before = config.read_bytes()
+
+        result = self.run_installer()
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn("A Git config include controls core.hooksPath", result.stderr)
+        self.assertEqual(before, config.read_bytes())
+        self.assertFalse((self.repo / ".git" / "ari-hooks").exists())
 
     def test_installer_preserves_active_hooks_in_effective_directory(self):
         self.stage_reviewed_hook()
