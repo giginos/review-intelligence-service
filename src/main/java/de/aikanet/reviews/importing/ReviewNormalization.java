@@ -29,9 +29,14 @@ final class ReviewNormalization {
             "(?iu)(?<!" + EMAIL_ATOM + ")(?:\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){1,62}\"|"
             + EMAIL_ATOM + "{1,64})@(?:" + IP_DOMAIN + "|" + DNS_DOMAIN + ")");
     private static final Pattern TEXT_DATE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}-])(?<!\\+\\d{0,3}\\h{0,3})" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
+            "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
+    private static final String PARENTHESIZED_AREA = "\\(\\d{2,5}\\)";
+    private static final Pattern PHONE_PREFIX = Pattern.compile(
+            "(?:\\+\\d{0,3}(?:\\h{1,3}(?:\\d{1,3}|" + PARENTHESIZED_AREA + "))?|"
+            + PARENTHESIZED_AREA + ")\\h{0,3}$");
+    private static final int PHONE_PREFIX_LOOKBACK = 17;
     private static final Pattern PHONE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}])(?:\\(\\d{2,5}\\)[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
+            "(?<![\\p{L}\\p{N}])(?:" + PARENTHESIZED_AREA + "[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
             + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
             + "(?:\\h{0,3}(?i:ext\\.?|x|#)\\h{0,3}\\d{1,12})?(?![\\p{L}\\p{N}])");
 
@@ -76,7 +81,7 @@ final class ReviewNormalization {
         var redacted = new StringBuilder(text.length());
         int start = 0;
         while (dates.find()) {
-            if (date(dates.group()) == null) {
+            if (date(dates.group()) == null || followsPhonePrefix(text, dates.start())) {
                 continue;
             }
             redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]"));
@@ -84,6 +89,10 @@ final class ReviewNormalization {
             start = dates.end();
         }
         return redacted.append(PHONE.matcher(text.substring(start)).replaceAll("[•••]")).toString();
+    }
+
+    private static boolean followsPhonePrefix(String text, int start) {
+        return PHONE_PREFIX.matcher(text).region(Math.max(0, start - PHONE_PREFIX_LOOKBACK), start).find();
     }
 
     private static LocalDate date(String input) {

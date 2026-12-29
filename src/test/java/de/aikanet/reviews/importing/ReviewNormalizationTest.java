@@ -28,7 +28,8 @@ class ReviewNormalizationTest {
                 "reader@bücher.invalid", "reader@example.xn--p1ai", "030/1234567", "555\t010\t2048",
                 "555-0100", "+49 30 12345", "555-010-2048x123", "555-010-2048ext123",
                 "reader@[192.0.2.1]", "reader@[IPv6:2001:db8::1]", "0800-12-34-56", "0800-11-22-33",
-                "+49\u00a030\u00a012345", "+49\u202f30\u202f12345", "+1555-01-23", "+49 2026-01-23"
+                "+49\u00a030\u00a012345", "+49\u202f30\u202f12345", "+1555-01-23", "+49 2026-01-23",
+                "+49 30 2026-01-23", "+49 (30) 2026-01-23", "(030) 2026-01-23"
         }) {
             var normalized = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", "Contact " + contact + ".", null, null));
             assertEquals("Contact [•••].", normalized.review().reviewText(), contact);
@@ -36,7 +37,7 @@ class ReviewNormalizationTest {
         var dated = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
                 "Packed on 2026-12-01. 555-0100", null, null));
         assertEquals("Packed on 2026-12-01. [•••]", dated.review().reviewText());
-        for (String telephone : new String[]{"555-0100", "(555) 010-2048"}) {
+        for (String telephone : new String[]{"555-0100", "(555) 010-2048", "+49 30 12345"}) {
             var beforeDate = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
                     "Contact " + telephone + " 2026-12-01.", null, null));
             assertEquals("Contact [•••] 2026-12-01.", beforeDate.review().reviewText(), telephone);
