@@ -167,7 +167,12 @@ def python_credential_lines(contents):
             bindings = ((python_target_name(key), key.lineno, value)
                         for key, value in zip(node.keys, node.values) if isinstance(key, ast.Constant))
         elif isinstance(node, ast.keyword):
-            bindings = ((node.arg or "", node.lineno, node.value),)
+            bindings = ((node.arg or "", getattr(node, "lineno", node.value.lineno), node.value),)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if any(is_code_literal(match[1]) for match in CODE_ASSIGNMENT.finditer(node.value)):
+                # Decoded newlines may differ from physical source lines.
+                findings.add(node.lineno)
+            continue
         else:
             continue
         for key, line, value in bindings:

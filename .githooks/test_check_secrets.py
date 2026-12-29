@@ -1,3 +1,4 @@
+import ast
 import codecs
 import json
 import os
@@ -177,6 +178,23 @@ class CheckSecretsTest(unittest.TestCase):
         findings = list(scan(self.root))
         self.assertEqual([f"config.py:{line}: literal credential value" for line in [*range(1, 9), 12]], findings)
         self.assertNotIn("synthetic-value", "\n".join(findings))
+
+    def test_python_38_keyword_locations_fall_back_to_the_value_line(self):
+        field = "pass" + "word"
+        source = f'connect(timeout=1, {field}="synthetic-value")\n'
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and hasattr(node, "lineno"):
+                del node.lineno
+        self.write("config.py", source)
+        with patch.object(ast, "parse", return_value=tree):
+            self.assertEqual(["config.py:1: literal credential value"], list(scan(self.root)))
+
+    def test_scans_credentials_inside_embedded_python_scripts(self):
+        field = "PG" + "PASSWORD"
+        script = "\n".join(['script = """', f'{field}="synthetic-value"', '"""'])
+        self.write("wrapper.py", script)
+        self.assertEqual(["wrapper.py:1: literal credential value"], list(scan(self.root)))
 
     def test_detects_literals_in_other_source_and_text_formats(self):
         field = "pass" + "word"
