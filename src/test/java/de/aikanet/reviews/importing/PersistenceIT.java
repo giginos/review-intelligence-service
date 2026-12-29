@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -14,6 +14,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import de.aikanet.reviews.testing.PackagedCli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,7 +35,7 @@ class PersistenceIT {
         var rejected = new DriverManagerDataSource(DATABASE, "ari_migrator", "incorrect-fixture");
         assertEquals("28P01", assertThrows(SQLException.class, rejected::getConnection).getSQLState());
 
-        var initial = AriApplicationIT.run(directory,
+        var initial = PackagedCli.run(directory,
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migratorCredential), "migrate");
         assertEquals(0, initial.exitCode(), initial.log());
         Long reviewId;
@@ -67,7 +69,7 @@ class PersistenceIT {
     }
 
     static ConfigurableApplicationContext openApplication(String credential) {
-        return new SpringApplicationBuilder(AriApplication.class)
+        return new SpringApplicationBuilder(ImportConfiguration.class)
                 .web(WebApplicationType.NONE)
                 .properties(Map.of("spring.datasource.url", DATABASE, "spring.datasource.username", "ari_app",
                         "spring.datasource.password", credential, "spring.flyway.enabled", "false",

@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
@@ -8,7 +8,7 @@ import org.flywaydb.core.Flyway;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationInitializer;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 
-final class MigrationCommand {
+public final class MigrationCommand {
 
     private static final Pattern DATABASE_URL =
             Pattern.compile("jdbc:postgresql://[a-zA-Z0-9.-]+(?::\\d{1,5})?/[a-zA-Z0-9_-]+");
@@ -16,7 +16,7 @@ final class MigrationCommand {
     private MigrationCommand() {
     }
 
-    static int run(UnaryOperator<String> environment, Logger logger) {
+    public static int run(UnaryOperator<String> environment, Logger logger) {
         return run(environment, logger, null);
     }
 
@@ -24,7 +24,7 @@ final class MigrationCommand {
                    FlywayMigrationStrategy strategy) {
         String url = environment.apply("ARI_MIGRATION_URL");
         String credential = environment.apply("ARI_MIGRATION_PASSWORD");
-        if (!validDatabase(url, credential)) {
+        if (invalidDatabaseConfiguration(url, credential)) {
             logger.warning("Migration database configuration is required. Set ARI_MIGRATION_URL and ARI_MIGRATION_PASSWORD.");
             return 2;
         }
@@ -39,8 +39,8 @@ final class MigrationCommand {
         }
     }
 
-    static boolean validDatabase(String url, String credential) {
-        return url != null && DATABASE_URL.matcher(url).matches() && credential != null && !credential.isBlank();
+    static boolean invalidDatabaseConfiguration(String url, String credential) {
+        return url == null || !DATABASE_URL.matcher(url).matches() || credential == null || credential.isBlank();
     }
 
     static Flyway flyway(String url, String role, String credential) {

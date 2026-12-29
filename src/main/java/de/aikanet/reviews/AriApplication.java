@@ -2,9 +2,9 @@ package de.aikanet.reviews;
 
 import java.util.logging.Logger;
 
-import org.springframework.boot.autoconfigure.SpringBootApplication;
+import de.aikanet.reviews.importing.ImportCommand;
+import de.aikanet.reviews.importing.MigrationCommand;
 
-@SpringBootApplication
 public class AriApplication {
 
     private static final Logger LOGGER = Logger.getLogger(AriApplication.class.getName());

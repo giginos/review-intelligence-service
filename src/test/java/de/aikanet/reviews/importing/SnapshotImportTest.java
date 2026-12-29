@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -11,8 +11,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import de.aikanet.reviews.DatasetSnapshot.ImportOutcome;
-import de.aikanet.reviews.SyntheticJson.InputReview;
+import de.aikanet.reviews.importing.DatasetSnapshot.ImportOutcome;
+import de.aikanet.reviews.importing.SyntheticJson.InputReview;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;

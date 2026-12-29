@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -14,7 +14,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
-final class ImportCommand {
+public final class ImportCommand {
 
     private static final String ROLE = "ari_app";
     private static final Set<String> RETRYABLE_SQL_STATES = Set.of("23505", "40001", "40P01");
@@ -22,7 +22,7 @@ final class ImportCommand {
     private ImportCommand() {
     }
 
-    static int run(String file, UnaryOperator<String> environment, Logger logger) {
+    public static int run(String file, UnaryOperator<String> environment, Logger logger) {
         return run(file, environment, logger, ImportCommand::persist);
     }
 
@@ -37,7 +37,7 @@ final class ImportCommand {
         }
         String url = environment.apply("ARI_DATABASE_URL");
         String credential = environment.apply("ARI_APP_PASSWORD");
-        if (!MigrationCommand.validDatabase(url, credential)) {
+        if (MigrationCommand.invalidDatabaseConfiguration(url, credential)) {
             logger.warning("Application database configuration is required. Set ARI_DATABASE_URL and ARI_APP_PASSWORD.");
             return 2;
         }
@@ -73,7 +73,7 @@ final class ImportCommand {
                     "spring.datasource.username", ROLE,
                     "spring.datasource.password", credential,
                     "spring.flyway.enabled", "false")));
-            context.register(AriApplication.class);
+            context.register(ImportConfiguration.class);
             context.refresh();
             return context.getBean(SnapshotImport.class).importReviews(batch);
         }

@@ -1,11 +1,11 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import org.junit.jupiter.api.Test;
 
-import de.aikanet.reviews.ReviewNormalization.Outcome;
-import de.aikanet.reviews.SyntheticJson.InputReview;
+import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
+import de.aikanet.reviews.importing.SyntheticJson.InputReview;
 
-import static de.aikanet.reviews.ReviewNormalization.normalize;
+import static de.aikanet.reviews.importing.ReviewNormalization.normalize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -28,7 +28,7 @@ class ReviewNormalizationTest {
                 "reader@bücher.invalid", "reader@example.xn--p1ai", "030/1234567", "555\t010\t2048",
                 "555-0100", "+49 30 12345", "555-010-2048x123", "555-010-2048ext123",
                 "reader@[192.0.2.1]", "reader@[IPv6:2001:db8::1]", "0800-12-34-56", "0800-11-22-33",
-                "+49\u00a030\u00a012345", "+49\u202f30\u202f12345"
+                "+49\u00a030\u00a012345", "+49\u202f30\u202f12345", "+1555-01-23", "+49 2026-01-23"
         }) {
             var normalized = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", "Contact " + contact + ".", null, null));
             assertEquals("Contact [•••].", normalized.review().reviewText(), contact);

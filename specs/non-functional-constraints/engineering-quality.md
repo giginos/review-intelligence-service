@@ -20,7 +20,7 @@ These are confirmed engineering requirements. Tooling, versions and dependency d
 - Keep each Java source file at **500 physical lines or fewer**, including blank lines and comments.
 - Declare **at most four parameters per method or function**. Group related inputs in a named type when they form one concept.
 
-Use functions and types that express the responsibility being separated. Check these limits in review until a static-analysis configuration enforces them automatically.
+Use functions and types that express the responsibility being separated. The staged pre-commit verification must reject violations in Java source files and identify the affected rule and location. Run the same Java rules in GitHub verification. Until tooling enforces the limits, check them in review.
 
 ## Proposed verification design
 

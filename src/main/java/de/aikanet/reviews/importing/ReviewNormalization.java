@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.net.URI;
 import java.time.LocalDate;
@@ -21,15 +21,15 @@ final class ReviewNormalization {
     private static final String DOMAIN_CHARACTER = "[\\p{L}\\p{M}\\p{N}]";
     private static final String DOMAIN_LABEL = DOMAIN_CHARACTER + "(?:[\\p{L}\\p{M}\\p{N}-]{0,61}"
             + DOMAIN_CHARACTER + ")?";
-    private static final String TOP_LEVEL_DOMAIN = "(?:[\\p{L}\\p{M}]{2,63}|xn--[a-z\\d-]{2,59})";
-    private static final String DNS_DOMAIN = "(?:" + DOMAIN_LABEL + "\\.){1,20}" + TOP_LEVEL_DOMAIN
+    private static final String TOP_LEVEL_DOMAIN = "[\\p{L}\\p{M}]{2,63}|xn--[a-z\\d-]{2,59}";
+    private static final String DNS_DOMAIN = "(?:" + DOMAIN_LABEL + "\\.){1,20}(?:" + TOP_LEVEL_DOMAIN + ")"
             + "(?![\\p{L}\\p{M}\\p{N}-]|\\." + DOMAIN_CHARACTER + ")";
-    private static final String IP_DOMAIN = "\\[(?:(?:\\d{1,3}\\.){3}\\d{1,3}|IPv6:[a-f\\d:.]{2,45})\\]";
+    private static final String IP_DOMAIN = "\\[(?:(?:\\d{1,3}\\.){3}\\d{1,3}|IPv6:[a-f\\d:.]{2,45})]";
     private static final Pattern EMAIL = Pattern.compile(
             "(?iu)(?<!" + EMAIL_ATOM + ")(?:\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){1,62}\"|"
             + EMAIL_ATOM + "{1,64})@(?:" + IP_DOMAIN + "|" + DNS_DOMAIN + ")");
     private static final Pattern TEXT_DATE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
+            "(?<![\\p{L}\\p{N}-])(?<!\\+\\d{0,3}\\h{0,3})" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
     private static final Pattern PHONE = Pattern.compile(
             "(?<![\\p{L}\\p{N}])(?:\\(\\d{2,5}\\)[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
             + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"

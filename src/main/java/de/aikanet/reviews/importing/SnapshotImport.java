@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,8 +16,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import de.aikanet.reviews.ReviewNormalization.Candidate;
-import de.aikanet.reviews.ReviewNormalization.Outcome;
+import de.aikanet.reviews.importing.ReviewNormalization.Candidate;
+import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
 
 @Service
 class SnapshotImport {
@@ -69,7 +69,7 @@ class SnapshotImport {
     }
 
     private Long retain(List<Candidate> group, StoredReview existing, Map<Outcome, Integer> outcomes) {
-        Candidate first = group.get(0);
+        Candidate first = group.getFirst();
         if (conflicts(first.review(), group, existing)) {
             outcomes.merge(Outcome.CONFLICTING_ID, group.size(), Integer::sum);
             return null;

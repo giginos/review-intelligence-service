@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import de.aikanet.reviews.testing.PackagedCli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,7 +29,7 @@ class ImportIT {
         var appEnvironment = Map.of("ARI_DATABASE_URL", DATABASE, "ARI_APP_PASSWORD", app,
                 "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner");
 
-        var migration = AriApplicationIT.run(temp,
+        var migration = PackagedCli.run(temp,
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
         assertEquals(0, migration.exitCode(), migration.log());
 
@@ -38,7 +40,7 @@ class ImportIT {
         assertTrue(first.log().contains("raw=2 eligible=1"));
         assertTrue(first.log().contains("DUPLICATE_ID=1"));
 
-        var repeated = AriApplicationIT.run(temp, input, appEnvironment, "import", "-");
+        var repeated = PackagedCli.run(temp, input, appEnvironment, "import", "-");
         assertEquals(0, repeated.exitCode(), repeated.log());
         assertEquals(first.log(), repeated.log());
         var changed = run(temp, appEnvironment, write(temp, "change.json", review("shared-id", "Edited detail.")));
@@ -103,7 +105,7 @@ class ImportIT {
             var results = List.of(a, b);
             results.forEach(result -> assertTrue(result.exitCode() == 0 || result.exitCode() == 75, result.log()));
             var successful = results.stream().filter(result -> result.exitCode() == 0)
-                    .map(AriApplicationIT.CommandResult::log).distinct().toList();
+                    .map(PackagedCli.Result::log).distinct().toList();
             assertEquals(1, successful.size(), () -> a.log() + b.log());
             var retry = run(temp, environment, input);
             assertEquals(0, retry.exitCode(), retry.log());
@@ -122,9 +124,9 @@ class ImportIT {
                 """.formatted(id, text);
     }
 
-    private static AriApplicationIT.CommandResult run(Path temp, Map<String, String> environment, Path input)
+    private static PackagedCli.Result run(Path temp, Map<String, String> environment, Path input)
             throws Exception {
-        return AriApplicationIT.run(temp, environment, "import", input.toString());
+        return PackagedCli.run(temp, environment, "import", input.toString());
     }
 
     private static String required(String key) {

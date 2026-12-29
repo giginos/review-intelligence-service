@@ -1,9 +1,11 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+
+import de.aikanet.reviews.testing.TestLog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

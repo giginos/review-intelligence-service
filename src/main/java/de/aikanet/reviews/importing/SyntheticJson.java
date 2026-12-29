@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -74,8 +74,7 @@ final class SyntheticJson {
                     default -> throw new IllegalArgumentException("Unexpected import field.");
                 }
             }
-            validateDocumentEnd(parser, supportedVersion, records);
-            return List.copyOf(records);
+            return finishDocument(parser, supportedVersion, records);
         }
     }
 
@@ -83,9 +82,12 @@ final class SyntheticJson {
         require(parser.currentToken() == VALUE_NUMBER_INT && parser.getIntValue() == 1);
     }
 
-    private static void validateDocumentEnd(JsonParser parser, boolean supportedVersion, List<InputReview> records) {
-        require(parser.currentToken() == END_OBJECT && supportedVersion && records != null
-                && parser.nextToken() == null);
+    private static List<InputReview> finishDocument(JsonParser parser, boolean supportedVersion, List<InputReview> records) {
+        if (records == null) {
+            throw new IllegalArgumentException("Expected a reviews array.");
+        }
+        require(parser.currentToken() == END_OBJECT && supportedVersion && parser.nextToken() == null);
+        return List.copyOf(records);
     }
 
     private static List<InputReview> readReviews(JsonParser parser) {
