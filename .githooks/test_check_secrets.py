@@ -190,6 +190,26 @@ class CheckSecretsTest(unittest.TestCase):
         with patch.object(ast, "parse", return_value=tree):
             self.assertEqual(["config.py:1: literal credential value"], list(scan(self.root)))
 
+    def test_scans_literal_python_defaults_and_allows_computed_defaults(self):
+        field = "pass" + "word"
+        source = "\n".join([
+            "def connect(",
+            "    timeout,",
+            f'    {field}="synthetic-positional",',
+            "    /,",
+            "    access_" + "token=read_from_environment(),",
+            "    *,",
+            "    api_" + 'key="synthetic-keyword",',
+            "    auth_" + "token=None,",
+            "):",
+            "    pass",
+        ])
+        self.write("config.py", source)
+        self.assertEqual([
+            "config.py:3: literal credential value",
+            "config.py:7: literal credential value",
+        ], list(scan(self.root)))
+
     def test_scans_credentials_inside_embedded_python_scripts(self):
         field = "PG" + "PASSWORD"
         script = "\n".join(['script = """', f'{field}="synthetic-value"', '"""'])

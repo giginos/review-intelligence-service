@@ -166,6 +166,12 @@ def python_credential_lines(contents):
         elif isinstance(node, ast.Dict):
             bindings = ((python_target_name(key), key.lineno, value)
                         for key, value in zip(node.keys, node.values) if isinstance(key, ast.Constant))
+        elif isinstance(node, ast.arguments):
+            positional = node.posonlyargs + node.args
+            positional_defaults = zip(positional[len(positional) - len(node.defaults):], node.defaults)
+            keyword_defaults = zip(node.kwonlyargs, node.kw_defaults)
+            bindings = ((arg.arg, value.lineno, value) for arg, value in [*positional_defaults, *keyword_defaults]
+                        if value is not None)
         elif isinstance(node, ast.keyword):
             bindings = ((node.arg or "", getattr(node, "lineno", node.value.lineno), node.value),)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
