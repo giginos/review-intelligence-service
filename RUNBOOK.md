@@ -38,6 +38,16 @@ GRANT USAGE ON SCHEMA ari TO ari_app;
 
 Set `ARI_MIGRATION_URL` to `jdbc:postgresql://postgres:5432/ari` and inject `ARI_MIGRATION_PASSWORD` through private local configuration. In that environment, run `make run ARGS=migrate`. The migration command uses the `ari_migrator` role, checks the recorded history, and applies pending migrations. Rerunning the command validates the same history. Keep the migration credential out of normal application configuration. [FC-013](specs/functional-constraints/README.md#fc-013-database-schema-migrations)
 
+## Import synthetic reviews
+
+After migrating, set `ARI_DATABASE_URL` to `jdbc:postgresql://postgres:5432/ari` and inject `ARI_APP_PASSWORD` through private local configuration. The CLI uses the restricted `ari_app` role. Supply a UTF-8 file matching the [synthetic JSON profile](specs/functional-constraints/import-json-v1.md):
+
+```sh
+sh ops/compose.sh run import "/path/to/synthetic-reviews.json"
+```
+
+The Compose wrapper reads the file on the host and streams it to the CLI. The CLI logs the snapshot ID, raw and eligible counts, and nonzero exclusion counts through Java Util Logging. The default console handler writes to standard error. Repeating an equivalent import reuses its snapshot ID. A transaction conflict can be retried with the same input.
+
 ## Integration tests in Docker
 
 ```sh

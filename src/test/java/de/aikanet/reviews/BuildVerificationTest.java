@@ -31,8 +31,8 @@ class BuildVerificationTest {
 
     @Test
     void acceptsAtLeastOneExecutedTestAcrossReports() throws Exception {
-        writeReport("skipped", 1, 1, 0, 0);
-        writeReport("executed", 2, 1, 0, 0);
+        writeReport("skipped", new ReportCounts(1, 1, 0, 0));
+        writeReport("executed", new ReportCounts(2, 1, 0, 0));
         assertDoesNotThrow(() -> BuildVerification.requireExecutedTests(directory, "unit"));
     }
 
@@ -47,7 +47,7 @@ class BuildVerificationTest {
 
     @Test
     void rejectsAnAllSkippedSuite() throws Exception {
-        writeReport("skipped", 2, 2, 0, 0);
+        writeReport("skipped", new ReportCounts(2, 2, 0, 0));
         var skipped = assertThrows(IllegalStateException.class,
                 () -> BuildVerification.requireExecutedTests(directory, "integration"));
         assertTrue(skipped.getMessage().contains("executed integration test"));
@@ -55,18 +55,21 @@ class BuildVerificationTest {
 
     @Test
     void rejectsFailedTestsAndErrors() throws Exception {
-        writeReport("failed", 1, 0, 0, 1);
+        writeReport("failed", new ReportCounts(1, 0, 0, 1));
         assertThrows(IllegalStateException.class,
                 () -> BuildVerification.requireExecutedTests(directory, "unit"));
 
-        writeReport("failed", 1, 0, 1, 0);
+        writeReport("failed", new ReportCounts(1, 0, 1, 0));
         assertThrows(IllegalStateException.class,
                 () -> BuildVerification.requireExecutedTests(directory, "unit"));
     }
 
-    private void writeReport(String name, int tests, int skipped, int errors, int failures) throws Exception {
+    private void writeReport(String name, ReportCounts counts) throws Exception {
         Files.writeString(directory.resolve("TEST-" + name + ".xml"), """
                 <testsuite tests="%d" skipped="%d" errors="%d" failures="%d"/>
-                """.formatted(tests, skipped, errors, failures));
+                """.formatted(counts.tests(), counts.skipped(), counts.errors(), counts.failures()));
+    }
+
+    private record ReportCounts(int tests, int skipped, int errors, int failures) {
     }
 }

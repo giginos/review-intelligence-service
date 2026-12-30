@@ -1,4 +1,4 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import java.net.URI;
 import java.time.LocalDate;

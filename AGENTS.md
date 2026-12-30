@@ -16,6 +16,12 @@
 - Request GitHub Copilot as a reviewer on every GitHub pull request and verify the review request. Report if GitHub rejects the request or Copilot is unavailable.
 - Progress independently where approved specs provide sufficient guidance. Document planning assumptions, gather open questions together and pause only for explicit approval gates or decisions that materially affect architecture, security, licensing, costs or business requirements.
 - Apply [engineering quality](specs/non-functional-constraints/engineering-quality.md) to every implementation slice. Verify the latest stable Spring Boot and latest Java LTS at bootstrap, avoid deprecated APIs, follow KIS and SOLID, use Spring Data access abstractions, and drive changes with unit and integration tests. Require at least 80% unit-test line coverage.
+- Follow the established code style in the area being changed. Match existing naming, formatting and conventions.
+- Give new features a dedicated Java package when they form a distinct boundary. Keep implementation details package-private where possible and expose only the entry points callers need.
+- Prefer existing Java and Spring abstractions. Add custom code only for requirements their standard APIs do not cover.
+- Apply [ENG-009](specs/non-functional-constraints/engineering-quality.md#java-maintainability-limits) for Java complexity, file length and parameter counts.
+- Use standard Java logging for command output and diagnostics.
+- Use an unnamed variable (`_`) for a Java catch parameter when the handler does not use the exception.
 - Create and evolve database tables through versioned migrations as specified in [FC-013](specs/functional-constraints/README.md#fc-013-database-schema-migrations).
 - Use the [runbook](RUNBOOK.md) and Make targets to run the service and its Docker Compose dependencies together. Run Docker integration tests against their own temporary project and database volume.
 - Obtain explicit user approval before initializing a build, implementing, adding dependencies or plugins, creating external accounts, collecting real external data, incurring paid calls or deploying. Document license and security evidence before introducing dependencies.

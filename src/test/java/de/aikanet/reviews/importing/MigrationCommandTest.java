@@ -1,12 +1,11 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+
+import de.aikanet.reviews.testing.TestLog;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -17,8 +16,7 @@ class MigrationCommandTest {
     private static final String DATABASE = "jdbc:postgresql://db:5432/ari";
     private static final String FIXTURE = "synthetic-credential-fixture";
 
-    private final ByteArrayOutputStream output = new ByteArrayOutputStream();
-    private final ByteArrayOutputStream errors = new ByteArrayOutputStream();
+    private final TestLog log = new TestLog();
 
     @Test
     void requiresAnExplicitTargetAndRejectsJdbcOverrideParameters() {
@@ -26,8 +24,7 @@ class MigrationCommandTest {
         assertEquals(2, run(Map.of(), shouldNotMigrate));
         assertEquals(2, run(Map.of("ARI_MIGRATION_URL", DATABASE), shouldNotMigrate));
         assertEquals(2, run(env(DATABASE + "?user=ari_owner"), shouldNotMigrate));
-        assertEquals(0, output.size());
-        assertFalse(errors.toString(StandardCharsets.UTF_8).contains(FIXTURE));
+        assertFalse(log.messages().contains(FIXTURE));
     }
 
     @Test
@@ -40,8 +37,7 @@ class MigrationCommandTest {
             assertFalse(configuration.isCreateSchemas());
             assertTrue(configuration.isCleanDisabled());
         }));
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("Database migrations verified and applied."));
-        assertEquals(0, errors.size());
+        assertTrue(log.messages().contains("Database migrations verified and applied."));
     }
 
     @Test
@@ -49,15 +45,13 @@ class MigrationCommandTest {
         assertEquals(1, run(env(DATABASE), flyway -> {
             throw new IllegalStateException(FIXTURE);
         }));
-        assertEquals(0, output.size());
-        assertEquals("Migration failed. Check database access and migration history." + System.lineSeparator(),
-                errors.toString(StandardCharsets.UTF_8));
+        assertTrue(log.messages().contains("Migration failed. Check database access and migration history."));
+        assertFalse(log.messages().contains(FIXTURE));
     }
 
     private int run(Map<String, String> environment, FlywayMigrationStrategy strategy) {
         return MigrationCommand.run(environment::get,
-                new PrintStream(output, true, StandardCharsets.UTF_8),
-                new PrintStream(errors, true, StandardCharsets.UTF_8), strategy);
+                log.logger(), strategy);
     }
 
     private static Map<String, String> env(String database) {

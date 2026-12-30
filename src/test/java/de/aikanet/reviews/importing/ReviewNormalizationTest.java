@@ -1,11 +1,11 @@
-package de.aikanet.reviews;
+package de.aikanet.reviews.importing;
 
 import org.junit.jupiter.api.Test;
 
-import de.aikanet.reviews.ReviewNormalization.Outcome;
-import de.aikanet.reviews.SyntheticJson.InputReview;
+import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
+import de.aikanet.reviews.importing.SyntheticJson.InputReview;
 
-import static de.aikanet.reviews.ReviewNormalization.normalize;
+import static de.aikanet.reviews.importing.ReviewNormalization.normalize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
