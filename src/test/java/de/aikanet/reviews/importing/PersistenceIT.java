@@ -15,6 +15,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import de.aikanet.reviews.ApplicationConfiguration;
 import de.aikanet.reviews.testing.PackagedCli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -69,7 +70,7 @@ class PersistenceIT {
     }
 
     static ConfigurableApplicationContext openApplication(String credential) {
-        return new SpringApplicationBuilder(ImportConfiguration.class)
+        return new SpringApplicationBuilder(ApplicationConfiguration.class)
                 .web(WebApplicationType.NONE)
                 .properties(Map.of("spring.datasource.url", DATABASE, "spring.datasource.username", "ari_app",
                         "spring.datasource.password", credential, "spring.flyway.enabled", "false",

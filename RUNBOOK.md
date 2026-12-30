@@ -48,6 +48,17 @@ sh ops/compose.sh run import "/path/to/synthetic-reviews.json"
 
 The Compose wrapper reads the file on the host and streams it to the CLI. The CLI logs the snapshot ID, raw and eligible counts, and nonzero exclusion counts through Java Util Logging. The default console handler writes to standard error. Repeating an equivalent import reuses its snapshot ID. A transaction conflict can be retried with the same input.
 
+## Check standalone analysis eligibility
+
+Run `make run ARGS=migrate` to update an existing P2 database. Then use the application database configuration from the import step and a snapshot ID returned by import.
+
+```sh
+sh ops/compose.sh run precheck 42 2026-12-30
+sh ops/compose.sh run precheck 42 2026-12-30 600
+```
+
+The date anchors the age distribution. Omit the minimum to use 500 eligible reviews. The command records the effective inputs with a run ID and logs the counts, exclusions, distributions and shortfall. Exit status 3 means the check completed and blocked analysis. Exit status 2 means invalid input or an unknown snapshot. Exit status 1 means the check could not complete. [FC-010](specs/functional-constraints/README.md#fc-010-analysis-pre-check)
+
 ## Integration tests in Docker
 
 ```sh
