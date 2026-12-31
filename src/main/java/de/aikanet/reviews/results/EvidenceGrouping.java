@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BinaryOperator;
+import java.util.stream.Collectors;
 
 import de.aikanet.reviews.extraction.Extractor;
 import de.aikanet.reviews.extraction.Extractor.Need;
@@ -31,25 +32,28 @@ final class EvidenceGrouping {
     }
 
     static Grouped group(List<Need> needs) {
+        var requests = needs.stream().filter(Extractor::isFixtureRequest).collect(Collectors.groupingBy(Need::theme,
+                Collectors.toUnmodifiableMap(Need::reviewId, Need::excerpt, BinaryOperator.minBy(String::compareTo))));
         var byTheme = new TreeMap<String, TreeMap<Long, Need>>();
         var selectExcerpt = BinaryOperator.minBy(Comparator.comparing(Need::excerpt));
         needs.forEach(need -> byTheme.computeIfAbsent(need.theme(), _ -> new TreeMap<>())
                 .merge(need.reviewId(), need, selectExcerpt));
         var groups = byTheme.entrySet().stream()
-                .map(entry -> group(entry.getKey(), List.copyOf(entry.getValue().values())))
+                .map(entry -> group(entry.getKey(), List.copyOf(entry.getValue().values()),
+                        requests.getOrDefault(entry.getKey(), Map.of())))
                 .toList();
         return new Grouped(needs.stream().map(Need::reviewId).distinct().count(), groups);
     }
 
-    private static Group group(String theme, List<Need> evidence) {
-        var candidate = evidence.stream().anyMatch(Extractor::isFixtureRequest) ? CANDIDATES.get(theme) : null;
-        return new Group(theme, evidence, candidate);
+    private static Group group(String theme, List<Need> evidence, Map<Long, String> requests) {
+        var candidate = requests.isEmpty() ? null : CANDIDATES.get(theme);
+        return new Group(theme, evidence, requests, candidate);
     }
 
     record Grouped(long matchedCount, List<Group> groups) {
     }
 
-    record Group(String theme, List<Need> evidence, Candidate candidate) {
+    record Group(String theme, List<Need> evidence, Map<Long, String> requests, Candidate candidate) {
     }
 
     record Candidate(String hypothesis, String kpi, String validationAction) {

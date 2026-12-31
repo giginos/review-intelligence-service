@@ -1,6 +1,7 @@
 package de.aikanet.reviews.results;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -10,6 +11,7 @@ import de.aikanet.reviews.importing.SnapshotEvidence.ReviewText;
 import de.aikanet.reviews.precheck.PrecheckService.Selection;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -73,8 +75,21 @@ class EvidenceGroupingTest {
         var group = EvidenceGrouping.group(extracted.needs()).groups().getFirst();
 
         assertEquals(2, group.evidence().size());
-        assertEquals(List.of(new Need(2, "delivery-reliability", request)),
-                group.evidence().stream().filter(Extractor::isFixtureRequest).toList());
+        assertEquals(Map.of(2L, request), group.requests());
         assertTrue(group.candidate().hypothesis().contains("before dispatch"));
+    }
+
+    @Test
+    void retainsQualifyingRequestWhenAnotherExcerptSortsFirstForTheSameReview() {
+        var partial = new Need(4, "delivery-reliability", "A late delivery was mentioned.");
+        var request = new Need(4, "delivery-reliability", "We need more reliable delivery because our orders have arrived late.");
+        var grouped = EvidenceGrouping.group(List.of(request, partial));
+        var group = grouped.groups().getFirst();
+
+        assertEquals(grouped, EvidenceGrouping.group(List.of(partial, request)));
+        assertEquals(1, grouped.matchedCount());
+        assertEquals(List.of(partial), group.evidence());
+        assertEquals(Map.of(4L, request.excerpt()), group.requests());
+        assertNotNull(group.candidate());
     }
 }
