@@ -2,6 +2,7 @@ package de.aikanet.reviews;
 
 import java.util.logging.Logger;
 
+import de.aikanet.reviews.extraction.ExtractionCommand;
 import de.aikanet.reviews.importing.ImportCommand;
 import de.aikanet.reviews.importing.MigrationCommand;
 import de.aikanet.reviews.precheck.PrecheckCommand;
@@ -23,7 +24,7 @@ public class AriApplication {
         }
         return switch (args[0]) {
             case "import" -> importReviews(args, logger);
-            case "precheck" -> precheck(args, logger);
+            case "precheck", "extract" -> snapshotCommand(args, logger);
             case null, default -> singleArgument(args, logger);
         };
     }
@@ -32,9 +33,10 @@ public class AriApplication {
         return args.length == 2 ? ImportCommand.run(args[1], System::getenv, logger) : unsupported(logger);
     }
 
-    private static int precheck(String[] args, Logger logger) {
+    private static int snapshotCommand(String[] args, Logger logger) {
         return switch (args.length) {
-            case 3, 4 -> PrecheckCommand.run(args, System::getenv, logger);
+            case 3, 4 -> "precheck".equals(args[0]) ? PrecheckCommand.run(args, System::getenv, logger)
+                    : ExtractionCommand.run(args, System::getenv, logger);
             default -> unsupported(logger);
         };
     }
@@ -58,6 +60,7 @@ public class AriApplication {
         logger.info("  migrate  Apply and validate migrations on the selected PostgreSQL database.");
         logger.info("  import FILE  Import synthetic JSON into the configured database.");
         logger.info("  precheck SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Check standalone analysis eligibility.");
+        logger.info("  extract SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Extract structured needs with the synthetic adapter.");
         return 0;
     }
 

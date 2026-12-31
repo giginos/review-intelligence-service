@@ -15,4 +15,7 @@ public record SnapshotEvidence(long id, int rawCount, int eligibleCount, Map<Str
                     && ReviewNormalization.TYPE.equals(reviewType);
         }
     }
+
+    public record ReviewText(long id, String reviewText) {
+    }
 }
