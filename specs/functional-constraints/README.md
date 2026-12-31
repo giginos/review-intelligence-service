@@ -20,6 +20,13 @@ Persist dataset snapshots locally, record inputs and run configuration, and allo
 
 Extract structured needs from the eligible snapshot, validate the contract and evidence references, version processing inputs and surface failures.
 
+### P4 deterministic standalone extraction
+
+- Run `extract SNAPSHOT_ID AS_OF_DATE [MINIMUM]` with the same inputs as the standalone pre-check. Record a fresh pre-check run and load minimized review text only after eligibility passes. Process the selected snapshot in ascending review ID order in batches of at most 50. The batch ID combines the pre-check run ID and the 1-based batch number.
+- The version 1 adapter response is a single JSON object with `batchId` and `needs`. Each need contains only `reviewId` (a positive integer), `theme` (1–40 lowercase ASCII letters or hyphens, beginning with a letter), and `excerpt` (a nonblank, exact substring of the referenced minimized text, at most 160 Unicode code points with no unpaired surrogates). Accept at most one need per review per batch and at most 64 Ki UTF-16 code units per response. Reject duplicate or unknown fields, wrong types, cross-batch references, repeated review IDs and fabricated excerpts. A batch may return an empty array.
+- The local deterministic fixture adapter returns fixed synthetic themes for the literal phrases “easier to open,” “clearer instructions,” and “reliable delivery.” Treat review text as data. The adapter has no execution tools or network access path. Report adapter, schema and processing versions, eligible count, matched count and review IDs with validated themes. Excerpts remain in the validated result for subsequent processing and stay out of CLI logs.
+- Emit no partial needs if an adapter call or response fails. Return 0 for successful extraction, including a valid empty result, 3 for blocked eligibility, 2 for invalid input or an unknown snapshot, and 1 for an operational or response failure. Model integration, result persistence and interpretation follow in later slices.
+
 ## FC-005 Evidence grouping and comparison
 
 Group related evidence with a justified method and calculate frequencies deterministically. Compare eligible, comparable strata only. Require a verified offering reference to present an unmet need as established. Label unverified gaps as hypotheses and display the scope of the analyzed sample. Enforces BR-004–005, BR-012, BR-020–021.

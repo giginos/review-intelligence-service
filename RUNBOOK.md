@@ -59,6 +59,16 @@ sh ops/compose.sh run precheck 42 2026-12-30 600
 
 The date anchors the age distribution. Omit the minimum to use 500 eligible reviews. The command records the effective inputs with a run ID and logs the counts, exclusions, distributions and shortfall. Exit status 3 means the check completed and blocked analysis. Exit status 2 means invalid input or an unknown snapshot. Exit status 1 means the check could not complete. [FC-010](specs/functional-constraints/README.md#fc-010-analysis-pre-check)
 
+## Extract structured needs
+
+Use the same application database configuration and snapshot arguments. The command runs and records the standalone pre-check before it reads review text.
+
+```sh
+sh ops/compose.sh run extract 42 2026-12-30
+```
+
+The local fixture adapter recognizes a few fixed phrases. A successful run logs the adapter and schema versions and lists validated themes with review IDs. A result with zero needs is a success. The command logs neither review text nor excerpts. Exit status 3 reports blocked eligibility. Exit status 2 reports invalid input or an unknown snapshot. Exit status 1 reports an operational or adapter failure. [FC-004](specs/functional-constraints/README.md#fc-004-structured-need-extraction)
+
 ## Integration tests in Docker
 
 ```sh

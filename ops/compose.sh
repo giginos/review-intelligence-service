@@ -86,7 +86,7 @@ case "$action" in
             fi
             compose run -T --build --no-deps --rm -e ARI_DATABASE_URL -e ARI_APP_PASSWORD \
                 service import - < "$input_file"
-        elif [ "$#" -gt 0 ] && [ "$1" = precheck ]; then
+        elif [ "$#" -gt 0 ] && { [ "$1" = precheck ] || [ "$1" = extract ]; }; then
             compose run -T --build --no-deps --rm -e ARI_DATABASE_URL -e ARI_APP_PASSWORD service "$@"
         else
             compose run --build --no-deps --rm service "$@"

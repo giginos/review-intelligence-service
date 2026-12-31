@@ -21,6 +21,15 @@ public class SnapshotCatalog {
         return snapshots.findById(id).map(this::evidence);
     }
 
+    public List<SnapshotEvidence.ReviewText> readText(SnapshotEvidence snapshot) {
+        var ids = snapshot.reviews().stream().map(SnapshotEvidence.Review::id).sorted().toList();
+        var retained = reviews.findTextByIdInOrderById(ids);
+        if (!ids.equals(retained.stream().map(SnapshotEvidence.ReviewText::id).toList())) {
+            throw new IllegalStateException("Inconsistent snapshot text membership.");
+        }
+        return List.copyOf(retained);
+    }
+
     private SnapshotEvidence evidence(DatasetSnapshot snapshot) {
         requireSyntheticScope(snapshot);
         var ids = snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId).toList();
