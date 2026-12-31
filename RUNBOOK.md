@@ -69,6 +69,17 @@ sh ops/compose.sh run extract 42 2026-12-30
 
 The local fixture adapter recognizes a few fixed phrases. A successful run logs the adapter and schema versions and lists validated themes with review IDs. A result with zero needs is a success. The command logs neither review text nor excerpts. Exit status 3 reports blocked eligibility. Exit status 2 reports invalid input or an unknown snapshot. Exit status 1 reports an operational or adapter failure. [FC-004](specs/functional-constraints/README.md#fc-004-structured-need-extraction)
 
+## Run and reopen standalone analysis
+
+Apply the current schema with `make run ARGS=migrate`, then use the application database configuration from import.
+
+```sh
+sh ops/compose.sh run analyze 42 2026-12-30
+sh ops/compose.sh run result 17
+```
+
+In the second command, use the result ID returned by analysis. The report lists coverage, evidence IDs, hypotheses, KPIs, validation actions and limitations. Reopening reads PostgreSQL without rerunning the analysis. `analyze` returns 0 for completed or empty results, 3 for blocked eligibility, 2 for invalid input or an unknown snapshot, and 1 for an adapter or database failure. `result` returns 0 for any stored outcome, including blocked or failed runs, and 2 for invalid input or an unknown result ID. [FC-007](specs/functional-constraints/README.md#fc-007-stored-results-and-artifact-reuse)
+
 ## Integration tests in Docker
 
 ```sh

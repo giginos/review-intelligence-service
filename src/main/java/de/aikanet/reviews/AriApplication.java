@@ -6,6 +6,7 @@ import de.aikanet.reviews.extraction.ExtractionCommand;
 import de.aikanet.reviews.importing.ImportCommand;
 import de.aikanet.reviews.importing.MigrationCommand;
 import de.aikanet.reviews.precheck.PrecheckCommand;
+import de.aikanet.reviews.results.AnalysisCommand;
 
 public class AriApplication {
 
@@ -22,9 +23,14 @@ public class AriApplication {
         if (args.length == 0) {
             return showHelp(logger);
         }
+        return command(args, logger);
+    }
+
+    private static int command(String[] args, Logger logger) {
         return switch (args[0]) {
             case "import" -> importReviews(args, logger);
-            case "precheck", "extract" -> snapshotCommand(args, logger);
+            case "precheck", "extract", "analyze" -> snapshotCommand(args, logger);
+            case "result" -> reopenResult(args, logger);
             case null, default -> singleArgument(args, logger);
         };
     }
@@ -33,11 +39,18 @@ public class AriApplication {
         return args.length == 2 ? ImportCommand.run(args[1], System::getenv, logger) : unsupported(logger);
     }
 
+    private static int reopenResult(String[] args, Logger logger) {
+        return args.length == 2 ? AnalysisCommand.run(args, System::getenv, logger) : unsupported(logger);
+    }
+
     private static int snapshotCommand(String[] args, Logger logger) {
-        return switch (args.length) {
-            case 3, 4 -> "precheck".equals(args[0]) ? PrecheckCommand.run(args, System::getenv, logger)
-                    : ExtractionCommand.run(args, System::getenv, logger);
-            default -> unsupported(logger);
+        if (args.length != 3 && args.length != 4) {
+            return unsupported(logger);
+        }
+        return switch (args[0]) {
+            case "precheck" -> PrecheckCommand.run(args, System::getenv, logger);
+            case "extract" -> ExtractionCommand.run(args, System::getenv, logger);
+            default -> AnalysisCommand.run(args, System::getenv, logger);
         };
     }
 
@@ -61,6 +74,8 @@ public class AriApplication {
         logger.info("  import FILE  Import synthetic JSON into the configured database.");
         logger.info("  precheck SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Check standalone analysis eligibility.");
         logger.info("  extract SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Extract structured needs with the synthetic adapter.");
+        logger.info("  analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Run and store standalone synthetic analysis.");
+        logger.info("  result RESULT_ID  Reopen a stored analysis result.");
         return 0;
     }
 

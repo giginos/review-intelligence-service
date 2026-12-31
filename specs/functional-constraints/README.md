@@ -44,6 +44,10 @@ P5 proposes candidates only when a theme includes a verified, complete synthetic
 
 Persist and display previous runs, evidence, coverage, limitations and costs. Read stored results without network-triggered refreshes, model calls, remote assets or external link previews. Reuse artifacts only when versions, inputs and rights permit.
 
+P5 adds `analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]` and `result RESULT_ID` for the synthetic standalone profile. Store each terminal run atomically with its pre-check inputs, scope, coverage, versioned groups, candidate details and exact evidence references and excerpts. Report zero external charge for the fixture adapter. A blocked run stores its status and shortfall. An adapter-failed run stores its status and failure reason. Neither stores partial groups or evidence. An unknown snapshot or failed database transaction creates no result. A completed run with no candidates reports `EMPTY`. Counting analyzed reviews covers the full eligible set only on completion.
+
+Reopen by result ID through local PostgreSQL. Reopening performs no pre-check, extraction, import or external requests. The CLI reports scope, outcomes, limitations, review IDs and counts. Evidence excerpts are stored for later evidence inspection and stay out of CLI logs.
+
 ## FC-008 Economic simulation
 
 Simulate economic impact deterministically using explicit user assumptions. Display those assumptions and the calculation alongside the output.
