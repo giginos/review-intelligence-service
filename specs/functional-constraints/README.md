@@ -31,7 +31,7 @@ Extract structured needs from the eligible snapshot, validate the contract and e
 
 Group related evidence with a justified method and calculate frequencies deterministically. Compare eligible, comparable strata only. Require a verified offering reference to present an unmet need as established. Label unverified gaps as hypotheses and display the scope of the analyzed sample. Enforces BR-004–005, BR-012, BR-020–021.
 
-P5 groups identical validated theme keys in ascending key order. Count each review once per theme and once across all themes for matched coverage. If a review has repeated evidence in a theme, retain the lexicographically first validated excerpt and display references in ascending review ID order. Report each group's supporting count against the full eligible snapshot count. Successful analysis covers the entire eligible set, even when some reviews have no matching phrase. Phrase and theme fragmentation are limitations of the fixture rules.
+P5 groups identical validated theme keys in ascending key order. Count each review once per theme and once across all themes for matched coverage. The fixture emits only the first matching theme in configured rule order per review. Counts reflect emitted evidence and omit later matches from the same review. If a review has repeated evidence in a theme, retain the lexicographically first validated excerpt and display references in ascending review ID order. Report each group's supporting count against the full eligible snapshot count. Successful analysis covers the entire eligible set, even when some reviews have no matching phrase. Phrase and theme fragmentation are limitations of the fixture rules.
 
 ## FC-006 Opportunity hypotheses and outcomes
 

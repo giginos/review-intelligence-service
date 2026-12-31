@@ -40,6 +40,7 @@ class EvidenceGroupingTest {
         var groups = result.groups();
         assertNull(groups.get(2).candidate());
         assertTrue(groups.getFirst().candidate().kpi().contains("delivery"));
+        assertTrue(groups.getFirst().candidate().validationAction().contains("against the current dispatch process"));
         assertTrue(groups.get(1).candidate().validationAction().contains("task"));
         assertTrue(groups.getLast().candidate().hypothesis().contains("packaging"));
     }

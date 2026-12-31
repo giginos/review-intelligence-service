@@ -11,7 +11,8 @@ import de.aikanet.reviews.extraction.Extractor.Need;
 final class EvidenceGrouping {
 
     static final int VERSION = 1;
-    static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Themes can fragment. "
+    static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Only the first configured "
+            + "matching theme per review contributes to counts. Themes can fragment. "
             + "Counts describe this snapshot and do not establish representativeness or commercial impact.";
     static final String UNCERTAINTY = "Unvalidated synthetic hypothesis.";
 
@@ -20,8 +21,10 @@ final class EvidenceGrouping {
                     "First-attempt opening success rate", "Test two packaging designs in a timed opening task."),
             "instruction-clarity", new Candidate("Clearer instructions may improve correct use.",
                     "Unaided task completion rate", "Observe the same task with the current and revised instructions."),
-            "delivery-reliability", new Candidate("More reliable delivery may reduce late deliveries.",
-                    "On-time delivery rate", "Compare promised and actual delivery dates during a pilot."));
+            "delivery-reliability", new Candidate("Checking delivery addresses before dispatch may reduce late deliveries.",
+                    "On-time delivery rate",
+                    "Compare on-time delivery rates for a pilot with address validation "
+                            + "against the current dispatch process."));
 
     private EvidenceGrouping() {
     }
