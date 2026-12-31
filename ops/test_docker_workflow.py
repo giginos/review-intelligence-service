@@ -19,7 +19,7 @@ secret_available = secret.is_file() and os.environ.get("ARI_DB_PASS") == secret.
 import_input = sys.stdin.buffer.read().hex() if args[-2:] == ["import", "-"] else None
 with open(os.environ["ARI_DOCKER_TEST_LOG"], "a") as log:
     log.write(json.dumps([args, str(secret), secret_available, import_input]) + "\n")
-if "run" in args and "tests" in args:
+if "run" in args and ("tests" in args or "precheck" in args):
     sys.exit(int(os.environ.get("ARI_DOCKER_TEST_EXIT", "0")))
 """
 
@@ -106,6 +106,18 @@ class DockerWorkflowTest(unittest.TestCase):
                           "--rm", "-e", "ARI_DATABASE_URL", "-e", "ARI_APP_PASSWORD", "service", "import", "-"],
                          calls[-1][0])
         self.assertEqual(batch.read_bytes().hex(), calls[-1][3])
+
+    def test_precheck_passes_only_application_env_names_and_keeps_the_exit_code(self):
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", ARI_DOCKER_TEST_LOG=str(self.trace),
+                   ARI_DOCKER_TEST_EXIT="3")
+        arguments = ["precheck", "42", "2026-12-30", "600"]
+        result = subprocess.run(["sh", "ops/compose.sh", "run", *arguments],
+                                cwd=self.root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertEqual(3, result.returncode, result.stderr)
+        calls = [json.loads(line) for line in self.trace.read_text().splitlines()]
+        self.assertEqual([*self.compose_prefix(self.local_project()), "run", "-T", "--build", "--no-deps",
+                          "--rm", "-e", "ARI_DATABASE_URL", "-e", "ARI_APP_PASSWORD", "service", *arguments],
+                         calls[-1][0])
 
     def test_failed_integration_run_removes_only_its_own_project(self):
         result = self.run_make("integration-test", test_exit=9)

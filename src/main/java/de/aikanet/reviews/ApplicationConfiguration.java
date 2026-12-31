@@ -1,7 +1,7 @@
-package de.aikanet.reviews.importing;
+package de.aikanet.reviews;
 
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication(proxyBeanMethods = false)
-class ImportConfiguration {
+public class ApplicationConfiguration {
 }

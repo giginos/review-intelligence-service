@@ -54,6 +54,12 @@ Handle review edits, removals and rights changes. Invalidate affected snapshots,
 | A run with a configured minimum of 600 and 599 eligible reviews | Run records 600 as its effective minimum, fails the volume check and reports a shortfall of 1. |
 | A comparative run meets the overall volume threshold but a comparator does not meet its approved minimum | Comparative analysis is blocked with an explicit reason. A separately requested standalone analysis follows its own pre-check. |
 
+### P3 standalone CLI
+
+- Run `precheck SNAPSHOT_ID AS_OF_DATE [MINIMUM]` against the synthetic snapshot store. The snapshot ID and minimum are positive integers. The date is a required ISO calendar date (`YYYY-MM-DD`) so age distributions can be reproduced. Omitting the minimum uses BR-008.
+- Reuse P2's primary exclusions, and derive the eligible count and distributions from the snapshot's unique retained members. Verify membership, scope and count reconciliation before issuing a decision. Report retained counts by source, company and review type. Age bins are future, 0–30, 31–90, 91–365 and 366+ days. Report the primary `INVALID_DATE` exclusion count as unknown age for excluded records. The age of other excluded records is unavailable from the aggregate import report.
+- Persist the snapshot ID, effective minimum and as-of date for each completed standalone check, including a blocked check, and report its run ID. The command returns 0 for eligible, 3 for blocked, 2 for invalid input or an unknown snapshot, and 1 for a database or snapshot integrity failure. A failed operation creates no run. Pre-check reads only synthetic snapshot metadata and counts for its report. It performs no inference or embedding work.
+
 ## FC-011 Finding evidence annotations
 
 **Proposed** · Enforces BR-023–025. Derive and display the unique count of supporting reviews and label isolated signals under BR-023. Display material contradictory reviews separately from supporting reviews with valid evidence references and include the disagreement in the finding's uncertainty. Display the concentration dimension, distribution and warning threshold used for a source, time-window or review-type warning. Verify these outcomes with [AC-11–13](../delivery-plan.md#proposed-acceptance-criteria-for-candidate-rules).
