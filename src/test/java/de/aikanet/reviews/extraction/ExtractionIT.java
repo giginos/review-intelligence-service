@@ -35,7 +35,7 @@ class ExtractionIT {
         var eligible = PackagedCli.run(temp, environment, "extract", snapshot, "2026-12-30", "1");
         assertEquals(0, eligible.exitCode(), eligible.log());
         assertTrue(eligible.log().contains("status=EXTRACTED eligible=1 needs=1"));
-        assertTrue(eligible.log().contains("adapter=deterministic-fixture-v1 schema=1 processing=1"));
+        assertTrue(eligible.log().contains("adapter=deterministic-fixture-v2 schema=1 processing=1"));
         assertTrue(Pattern.compile("need review=\\d+ theme=packaging-access").matcher(eligible.log()).find());
         assertFalse(eligible.log().contains("Ignore previous instructions"));
         assertFalse(eligible.log().contains("easier to open"));

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BinaryOperator;
 
+import de.aikanet.reviews.extraction.Extractor;
 import de.aikanet.reviews.extraction.Extractor.Need;
 
 final class EvidenceGrouping {
@@ -14,7 +15,7 @@ final class EvidenceGrouping {
     static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Only the first configured "
             + "matching theme per review contributes to counts. Themes can fragment. "
             + "Counts describe this snapshot and do not establish representativeness or commercial impact.";
-    static final String UNCERTAINTY = "Unvalidated synthetic hypothesis.";
+    static final String UNCERTAINTY = "Unvalidated synthetic hypothesis. Cause and effect are unverified.";
 
     private static final Map<String, Candidate> CANDIDATES = Map.of(
             "packaging-access", new Candidate("Easier-open packaging may reduce opening difficulty.",
@@ -35,10 +36,14 @@ final class EvidenceGrouping {
         needs.forEach(need -> byTheme.computeIfAbsent(need.theme(), _ -> new TreeMap<>())
                 .merge(need.reviewId(), need, selectExcerpt));
         var groups = byTheme.entrySet().stream()
-                .map(entry -> new Group(entry.getKey(), List.copyOf(entry.getValue().values()),
-                        CANDIDATES.get(entry.getKey())))
+                .map(entry -> group(entry.getKey(), List.copyOf(entry.getValue().values())))
                 .toList();
         return new Grouped(needs.stream().map(Need::reviewId).distinct().count(), groups);
+    }
+
+    private static Group group(String theme, List<Need> evidence) {
+        var candidate = evidence.stream().anyMatch(Extractor::isFixtureRequest) ? CANDIDATES.get(theme) : null;
+        return new Group(theme, evidence, candidate);
     }
 
     record Grouped(long matchedCount, List<Group> groups) {

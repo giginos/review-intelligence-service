@@ -25,6 +25,10 @@ public final class Extractor {
         return new Versions(DeterministicAdapter.VERSION, NeedResponse.SCHEMA_VERSION, PROCESSING_VERSION);
     }
 
+    public static boolean isFixtureRequest(Need need) {
+        return DeterministicAdapter.isFixtureRequest(need);
+    }
+
     public Result extract(Selection selection) {
         if (selection.shortfall() > 0) {
             return new Result(selection.runId(), selection.eligibleCount(), selection.shortfall(), List.of());

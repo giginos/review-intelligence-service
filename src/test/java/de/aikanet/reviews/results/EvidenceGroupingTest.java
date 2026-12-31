@@ -4,7 +4,10 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import de.aikanet.reviews.extraction.Extractor;
 import de.aikanet.reviews.extraction.Extractor.Need;
+import de.aikanet.reviews.importing.SnapshotEvidence.ReviewText;
+import de.aikanet.reviews.precheck.PrecheckService.Selection;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -32,9 +35,9 @@ class EvidenceGroupingTest {
     @Test
     void proposesOnlyEvidenceLinkedFixtureCandidatesWithKpisAndValidationActions() {
         var result = EvidenceGrouping.group(List.of(
-                new Need(1, "packaging-access", "easier to open"),
-                new Need(2, "instruction-clarity", "clearer instructions"),
-                new Need(3, "delivery-reliability", "reliable delivery"),
+                new Need(1, "packaging-access", "We need packaging that is easier to open."),
+                new Need(2, "instruction-clarity", "We need clearer instructions."),
+                new Need(3, "delivery-reliability", "We need more reliable delivery because our orders have arrived late."),
                 new Need(4, "novel-theme", "other evidence")));
         assertEquals(4, result.matchedCount());
         var groups = result.groups();
@@ -48,5 +51,30 @@ class EvidenceGroupingTest {
     @Test
     void acceptsAnEmptyEvidenceSet() {
         assertEquals(new EvidenceGrouping.Grouped(0, List.of()), EvidenceGrouping.group(List.of()));
+    }
+
+    @Test
+    void countsPraiseAndQuotedRequestsWithoutCreatingACandidate() {
+        var reviews = List.of(new ReviewText(1, "Thanks for the reliable delivery."),
+                new ReviewText(2, "I did not say: We need more reliable delivery because our orders have arrived late."));
+        var extracted = new Extractor().extract(new Selection(72, 2, 0, reviews));
+        var result = EvidenceGrouping.group(extracted.needs());
+
+        assertEquals(2, result.matchedCount());
+        assertEquals("delivery-reliability", result.groups().getFirst().theme());
+        assertNull(result.groups().getFirst().candidate());
+    }
+
+    @Test
+    void retainsTheFullFixtureRequestAsEvidenceForTheDeliveryCandidate() {
+        String request = "We need more reliable delivery because our orders have arrived late.";
+        var reviews = List.of(new ReviewText(1, "Thanks for the reliable delivery."), new ReviewText(2, request));
+        var extracted = new Extractor().extract(new Selection(72, 2, 0, reviews));
+        var group = EvidenceGrouping.group(extracted.needs()).groups().getFirst();
+
+        assertEquals(2, group.evidence().size());
+        assertEquals(List.of(new Need(2, "delivery-reliability", request)),
+                group.evidence().stream().filter(Extractor::isFixtureRequest).toList());
+        assertTrue(group.candidate().hypothesis().contains("before dispatch"));
     }
 }
