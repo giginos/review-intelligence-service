@@ -31,9 +31,13 @@ Extract structured needs from the eligible snapshot, validate the contract and e
 
 Group related evidence with a justified method and calculate frequencies deterministically. Compare eligible, comparable strata only. Require a verified offering reference to present an unmet need as established. Label unverified gaps as hypotheses and display the scope of the analyzed sample. Enforces BR-004–005, BR-012, BR-020–021.
 
+P5 groups identical validated theme keys in ascending key order. Count each review once per theme and once across all themes for matched coverage. If a review has repeated evidence in a theme, retain the lexicographically first validated excerpt and display references in ascending review ID order. Report each group's supporting count against the full eligible snapshot count. Successful analysis covers the entire eligible set, even when some reviews have no matching phrase. Phrase and theme fragmentation are limitations of the fixture rules.
+
 ## FC-006 Opportunity hypotheses and outcomes
 
 Derive hypotheses linked to concrete evidence. Display the company or market, rationale, uncertainty, affected KPI and proposed validation action. Show valid empty outcomes distinctly from blocked, failed or incomplete runs. Enforces BR-001–007 and BR-022.
+
+P5 proposes candidates only for the three synthetic fixture themes with verified evidence and a defined validation action. Each candidate cites its group's review IDs, explains the sample observation, names an affected KPI, and carries synthetic and unvalidated uncertainty. Counts describe the analyzed snapshot. They do not establish representativeness, an unmet market need or commercial impact. A completed run can include evidence groups and have zero candidates.
 
 ## FC-007 Stored results and artifact reuse
 

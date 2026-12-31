@@ -12,6 +12,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import de.aikanet.reviews.extraction.Extractor.Need;
 import de.aikanet.reviews.importing.SnapshotEvidence.ReviewText;
 
 record NeedResponse(String batchId, List<Need> needs) {
@@ -78,6 +79,4 @@ record NeedResponse(String batchId, List<Need> needs) {
         }
     }
 
-    record Need(long reviewId, String theme, String excerpt) {
-    }
 }

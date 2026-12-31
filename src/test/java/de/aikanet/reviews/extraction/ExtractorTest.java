@@ -30,7 +30,7 @@ class ExtractorTest {
                 new ReviewText(12, "Synthetic feedback with no fixture phrase.")));
         var result = new Extractor(new DeterministicAdapter()).extract(selection);
 
-        assertEquals(List.of(new NeedResponse.Need(11, "packaging-access", "easier to open")), result.needs());
+        assertEquals(List.of(new Extractor.Need(11, "packaging-access", "easier to open")), result.needs());
         assertEquals(List.of(), new Extractor(new DeterministicAdapter())
                 .extract(new Selection(72, 1, 0, List.of(selection.reviews().getLast()))).needs());
     }

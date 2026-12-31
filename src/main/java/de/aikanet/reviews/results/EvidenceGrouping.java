@@ -1,0 +1,49 @@
+package de.aikanet.reviews.results;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.BinaryOperator;
+
+import de.aikanet.reviews.extraction.Extractor.Need;
+
+final class EvidenceGrouping {
+
+    static final int VERSION = 1;
+    static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Themes can fragment. "
+            + "Counts describe this snapshot and do not establish representativeness or commercial impact.";
+    static final String UNCERTAINTY = "Unvalidated synthetic hypothesis.";
+
+    private static final Map<String, Candidate> CANDIDATES = Map.of(
+            "packaging-access", new Candidate("Easier-open packaging may reduce opening difficulty.",
+                    "First-attempt opening success rate", "Test two packaging designs in a timed opening task."),
+            "instruction-clarity", new Candidate("Clearer instructions may improve correct use.",
+                    "Unaided task completion rate", "Observe the same task with the current and revised instructions."),
+            "delivery-reliability", new Candidate("More reliable delivery may reduce late deliveries.",
+                    "On-time delivery rate", "Compare promised and actual delivery dates during a pilot."));
+
+    private EvidenceGrouping() {
+    }
+
+    static Grouped group(List<Need> needs) {
+        var byTheme = new TreeMap<String, TreeMap<Long, Need>>();
+        var selectExcerpt = BinaryOperator.minBy(Comparator.comparing(Need::excerpt));
+        needs.forEach(need -> byTheme.computeIfAbsent(need.theme(), _ -> new TreeMap<>())
+                .merge(need.reviewId(), need, selectExcerpt));
+        var groups = byTheme.entrySet().stream()
+                .map(entry -> new Group(entry.getKey(), List.copyOf(entry.getValue().values()),
+                        CANDIDATES.get(entry.getKey())))
+                .toList();
+        return new Grouped(needs.stream().map(Need::reviewId).distinct().count(), groups);
+    }
+
+    record Grouped(long matchedCount, List<Group> groups) {
+    }
+
+    record Group(String theme, List<Need> evidence, Candidate candidate) {
+    }
+
+    record Candidate(String hypothesis, String kpi, String validationAction) {
+    }
+}

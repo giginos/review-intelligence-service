@@ -3,6 +3,7 @@ package de.aikanet.reviews.extraction;
 import java.util.List;
 import java.util.Optional;
 
+import de.aikanet.reviews.extraction.Extractor.Need;
 import de.aikanet.reviews.importing.SnapshotEvidence.ReviewText;
 
 final class DeterministicAdapter implements Extractor.Adapter {
@@ -19,9 +20,9 @@ final class DeterministicAdapter implements Extractor.Adapter {
         return new NeedResponse(batch.id(), needs).encode();
     }
 
-    private static Optional<NeedResponse.Need> match(ReviewText review) {
+    private static Optional<Need> match(ReviewText review) {
         return RULES.stream().filter(rule -> review.reviewText().contains(rule.phrase())).findFirst()
-                .map(rule -> new NeedResponse.Need(review.id(), rule.theme(), rule.phrase()));
+                .map(rule -> new Need(review.id(), rule.theme(), rule.phrase()));
     }
 
     private record Rule(String phrase, String theme) {
