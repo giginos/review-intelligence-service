@@ -37,25 +37,27 @@ final class ReviewNormalization {
     private static final String PARENTHESIZED_AREA = "\\(\\d{2,5}\\)";
     private static final String DOMESTIC_AREA = "0\\d{2,4}";
     private static final String SUBSCRIBER_JOIN = "(?:[\\h/-]{0,3}|\\h{0,2}\\.)";
+    private static final String BEFORE_HYPHENATED_SUBSCRIBER = "[\\h./-]{0,3}\\d{1,5}-";
     private static final Pattern HORIZONTAL_JOIN = Pattern.compile("\\h*");
     private static final Pattern PHONE_PREFIX = Pattern.compile(TOKEN_START
             + "(?:(?<international>\\+(?:\\d{1,3}(?:[\\h./-]{1,3}(?:\\d{1,5}|" + PARENTHESIZED_AREA
-            + "))?(?<join>" + SUBSCRIBER_JOIN + "))?)|"
-            + PARENTHESIZED_AREA + "(?:" + SUBSCRIBER_JOIN + "|\\h{0,3}\\d{3,5}-)|"
+            + "))?(?<join>" + BEFORE_HYPHENATED_SUBSCRIBER + "|" + SUBSCRIBER_JOIN + "))?)|"
+            + PARENTHESIZED_AREA + "(?:" + BEFORE_HYPHENATED_SUBSCRIBER + "|" + SUBSCRIBER_JOIN + ")|"
             + "(?<domestic>" + DOMESTIC_AREA + "[./]|\\d{3,5}-)|"
             + "(?<label>(?i:call|contact|phone|tel(?:ephone)?)\\b[\\h:.]{0,4})"
-            + DOMESTIC_AREA + SUBSCRIBER_JOIN + ")$");
+            + DOMESTIC_AREA + SUBSCRIBER_JOIN + ")\\z");
     private static final int PHONE_PREFIX_LOOKBACK = 24;
     private static final Pattern PHONE_EXTENSION = Pattern.compile(EXTENSION);
     private static final Pattern PHONE = Pattern.compile(
             TOKEN_START + "(?:" + PARENTHESIZED_AREA + "[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
             + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
             + "(?:" + EXTENSION + ")?(?![\\p{L}\\p{N}])");
-    private static final Pattern COMPLETE_PHONE_BEFORE_DATE = Pattern.compile(PHONE.pattern() + "[\\h./-]{0,3}$");
+    private static final Pattern COMPLETE_PHONE_BEFORE_DATE = Pattern.compile(PHONE.pattern() + "[\\h./-]{0,3}\\z");
     private static final int COMPLETE_PHONE_LOOKBACK = 96;
     private static final int MAX_JOINED_PHONE_DIGITS = 16;
-    private static final Pattern JOINED_DIGITS = Pattern.compile("[./-](?!"
-            + DATE.pattern() + "(?![\\p{L}\\p{N}-]))\\d{1,15}(?=(?![\\p{L}\\p{N}])|" + EXTENSION + ")");
+    private static final String JOINED_SUBSCRIBER = "(?!" + DATE.pattern() + "(?![\\p{L}\\p{N}-]))\\d{1,15}";
+    private static final Pattern JOINED_DIGITS = Pattern.compile("[./-]" + JOINED_SUBSCRIBER
+            + "(?=(?![\\p{L}\\p{N}])|" + EXTENSION + ")|\\h{1,3}" + JOINED_SUBSCRIBER + "(?=" + EXTENSION + ")");
 
     private ReviewNormalization() {
     }
@@ -144,8 +146,9 @@ final class ReviewNormalization {
         int end = subscriberEnd;
         var joined = JOINED_DIGITS.matcher(text);
         while (joined.region(end, text.length()).lookingAt()) {
-            int groupDigits = joined.end() - end - 1;
-            if (digits + groupDigits > MAX_JOINED_PHONE_DIGITS) {
+            long groupDigits = joined.group().chars().filter(Character::isDigit).count();
+            if (digits + groupDigits > MAX_JOINED_PHONE_DIGITS
+                    && !PHONE.matcher(text).region(phoneStart, joined.end()).matches()) {
                 break;
             }
             digits += groupDigits;

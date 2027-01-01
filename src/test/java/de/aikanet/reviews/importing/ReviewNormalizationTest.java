@@ -61,7 +61,8 @@ class ReviewNormalizationTest {
             assertEquals("Call [•••].2026-01-23.", review.review().reviewText(), telephone);
         }
         for (String prefix : new String[]{
-                "Order 1030.", "Order REF030.", "Order REF(030).", "Order (30). ", "Plus sign +. ", "Plus sign + "
+                "Order 1030.", "Order REF030.", "Order REF(030).", "Order (30). ", "Plus sign +. ", "Plus sign + ",
+                "Call 030\n"
         }) {
             String text = prefix + "2026-01-23.";
             var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", text, null, null));
@@ -112,7 +113,9 @@ class ReviewNormalizationTest {
     void redactsJoinedPhoneGroupsAndKeepsASeparateDate() {
         for (String telephone : new String[]{
                 "555-2026-01-23", "(555) 010-2026-01-23", "+49 30 2026-01-23/456",
-                "+49 30 2026-01-23/45.6", "+49 30 2026-01-23/456x123"
+                "+49 30 2026-01-23/45.6", "+49 30 2026-01-23/456x123", "+49 30 55-2026-01-23",
+                "(555) 01-2026-01-23", "+1 (212) 555-2026-01-23", "(555)-010-2026-01-23",
+                "+49 30 2026-01-23 456x123", "(12345) 2026-01-23/6789"
         }) {
             var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
                     "Call " + telephone + ". Delivery date 2026-02-02.", null, null));
