@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
@@ -37,19 +38,28 @@ public final class ImportCommand {
         }
         try {
             DatasetSnapshot snapshot = operation.store(url, credential, batch);
-            logger.info("Snapshot %d: raw=%d eligible=%d".formatted(snapshot.id(), snapshot.rawCount(),
-                    snapshot.eligibleCount()));
+            logger.info(String.format(Locale.ROOT, "Snapshot %d: raw=%d eligible=%d",
+                    snapshot.id(), snapshot.rawCount(), snapshot.eligibleCount()));
             snapshot.outcomes().stream().sorted(Comparator.comparing(DatasetSnapshot.ImportOutcome::reason))
-                    .forEach(outcome -> logger.info("%s=%d".formatted(outcome.reason(), outcome.recordCount())));
+                    .forEach(outcome -> logger.info(String.format(Locale.ROOT, "%s=%d",
+                            outcome.reason(), outcome.recordCount())));
             return 0;
         } catch (RuntimeException failure) {
-            if (retryable(failure)) {
-                logger.warning("Import conflicted with another transaction. Retry the same file.");
-                return 75;
-            }
-            logger.warning("Import failed. Check application database access and migration history.");
+            return reportFailure(failure, logger);
+        }
+    }
+
+    private static int reportFailure(RuntimeException failure, Logger logger) {
+        if (failure instanceof ReviewNormalization.ContactRedactionFailure) {
+            logger.warning("Import failed during contact redaction. Check the redaction configuration.");
             return 1;
         }
+        if (retryable(failure)) {
+            logger.warning("Import conflicted with another transaction. Retry the same file.");
+            return 75;
+        }
+        logger.warning("Import failed. Check application database access and migration history.");
+        return 1;
     }
 
     private static List<SyntheticJson.InputReview> readBatch(String file) throws IOException {

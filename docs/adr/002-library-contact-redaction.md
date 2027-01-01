@@ -1,0 +1,5 @@
+# ADR 002 · Use library contact redaction for synthetic imports
+
+The [P2 import contract](../../specs/functional-constraints/import-json-v1.md) uses Autolink for email spans and Phileas Core's libphonenumber-based phone filter in the Spring Boot process. The application supplies a fixed policy and stores the minimized text. The detectors require no model or external service. Spring Bean Validation checks already identified values. The released Phileas email filter can fail on long text within the import limit, so the import uses Autolink's plain-text email scanner.
+
+The change from custom matching to the library changes the interpretation of some synthetic contact formats. Import profile version 2 defines the library's supported formats and requires pre-scrubbed feedback for unsupported contact details. This changes neither the input JSON schema version nor the original review and membership of any committed snapshot. Version 1 snapshots remain readable. The conflict policy still applies if re-importing produces different normalized text for a previously committed source review.

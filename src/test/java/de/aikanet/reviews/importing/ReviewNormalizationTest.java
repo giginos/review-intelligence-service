@@ -5,49 +5,30 @@ import org.junit.jupiter.api.Test;
 import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
 import de.aikanet.reviews.importing.SyntheticJson.InputReview;
 
-import static de.aikanet.reviews.importing.ReviewNormalization.normalize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ReviewNormalizationTest {
 
-    @Test
-    void redactsContactDetailsIncludingPunctuationAndGroupedNumbers() {
-        var normalized = normalize(new InputReview(" synthetic-store ", " record-1 ",
-                "2026-12-01", " EN ", "Contact reader@example.invalid. Call (555) 010-2048.", 4,
-                "https://source.invalid/review"));
-        assertEquals(Outcome.ELIGIBLE, normalized.outcome());
-        assertEquals("record-1", normalized.review().sourceReviewId());
-        assertEquals("Contact [•••]. Call [•••].", normalized.review().reviewText());
-    }
+    private final ReviewNormalization normalization = new ReviewNormalization();
 
     @Test
-    void redactsExtendedEmailAndPhoneFormatsWithoutLeavingPartialContacts() {
-        for (String contact : new String[]{
-                "support!@example.invalid", "o'connor@example.invalid", "\"reader smith\"@example.invalid",
-                "reader@bücher.invalid", "reader@example.xn--p1ai", "030/1234567", "555\t010\t2048",
-                "555-0100", "+49 30 12345", "555-010-2048x123", "555-010-2048ext123",
-                "reader@[192.0.2.1]", "reader@[IPv6:2001:db8::1]", "0800-12-34-56", "0800-11-22-33",
-                "+49\u00a030\u00a012345", "+49\u202f30\u202f12345", "+1555-01-23", "+49 2026-01-23",
-                "+49 30 2026-01-23", "+49 (30) 2026-01-23", "(030) 2026-01-23"
-        }) {
-            var normalized = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", "Contact " + contact + ".", null, null));
-            assertEquals("Contact [•••].", normalized.review().reviewText(), contact);
-        }
-        var dated = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
-                "Packed on 2026-12-01. 555-0100", null, null));
-        assertEquals("Packed on 2026-12-01. [•••]", dated.review().reviewText());
-        for (String telephone : new String[]{"555-0100", "(555) 010-2048", "+49 30 12345"}) {
-            var beforeDate = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
-                    "Contact " + telephone + " 2026-12-01.", null, null));
-            assertEquals("Contact [•••] 2026-12-01.", beforeDate.review().reviewText(), telephone);
-        }
+    void redactsContactDetailsAndPreservesFeedback() {
+        var normalized = normalization.normalize(new InputReview(" synthetic-store ", " record-1 ", "2026-12-01",
+                " EN ", "Package arrived damaged. Contact reader+reviews@example.invalid\u00a0or (202) 555-0142.\r\n"
+                        + "International callback +44 20 7946 0958 or +1 202 555 0119 ext 123. Order (012) 555-0142.",
+                4, "https://source.invalid/review"));
+        assertEquals(Outcome.ELIGIBLE, normalized.outcome());
+        assertEquals("record-1", normalized.review().sourceReviewId());
+        assertEquals("Package arrived damaged. Contact [•••]\u00a0or [•••].\n"
+                + "International callback [•••] or [•••]. Order (012) 555-0142.",
+                normalized.review().reviewText());
     }
 
     @Test
     void rejectsRawControlCharactersBeforeTrimmingKeys() {
         for (String id : new String[]{"id\t", "\nid", "i\u0000d", "", "a".repeat(129)}) {
-            var normalized = normalize(new InputReview("synthetic-store", id,
+            var normalized = normalization.normalize(new InputReview("synthetic-store", id,
                     "2026-12-01", "en", "Usable synthetic text", null, null));
             assertEquals(Outcome.INVALID_SOURCE_KEY, normalized.outcome());
             assertNull(normalized.review());
@@ -56,23 +37,23 @@ class ReviewNormalizationTest {
 
     @Test
     void evaluatesQualityAndDiscardsDisallowedReferences() {
-        assertEquals(Outcome.OUT_OF_SCOPE, normalize(new InputReview("other", "record",
+        assertEquals(Outcome.OUT_OF_SCOPE, normalization.normalize(new InputReview("other", "record",
                 "2026-12-01", "en", "Usable text", null, null)).outcome());
-        assertEquals(Outcome.INVALID_SOURCE_KEY, normalize(new InputReview(null, "record",
+        assertEquals(Outcome.INVALID_SOURCE_KEY, normalization.normalize(new InputReview(null, "record",
                 null, null, null, null, null)).outcome());
-        assertEquals(Outcome.STAR_ONLY, normalize(new InputReview("synthetic-store", "record",
+        assertEquals(Outcome.STAR_ONLY, normalization.normalize(new InputReview("synthetic-store", "record",
                 null, null, null, 4, null)).outcome());
-        assertEquals(Outcome.EMPTY_TEXT, normalize(new InputReview("synthetic-store", "record",
+        assertEquals(Outcome.EMPTY_TEXT, normalization.normalize(new InputReview("synthetic-store", "record",
                 null, null, null, null, null)).outcome());
-        assertEquals(Outcome.UNUSABLE_TEXT, normalize(new InputReview("synthetic-store", "record",
-                null, null, "555-010-2048", 5, null)).outcome());
-        assertEquals(Outcome.INVALID_DATE, normalize(new InputReview("synthetic-store", "record",
+        assertEquals(Outcome.UNUSABLE_TEXT, normalization.normalize(new InputReview("synthetic-store", "record",
+                null, null, "(202) 555-0142", 5, null)).outcome());
+        assertEquals(Outcome.INVALID_DATE, normalization.normalize(new InputReview("synthetic-store", "record",
                 "2026-02-31", null, "Usable text", 5, null)).outcome());
-        assertEquals(Outcome.INVALID_LANGUAGE, normalize(new InputReview("synthetic-store", "record",
+        assertEquals(Outcome.INVALID_LANGUAGE, normalization.normalize(new InputReview("synthetic-store", "record",
                 "2026-12-01", "en_!", "Usable text", 5, null)).outcome());
-        assertNull(normalize(new InputReview("synthetic-store", "record",
+        assertNull(normalization.normalize(new InputReview("synthetic-store", "record",
                 "2026-12-01", "en", "Usable text", 5, "https://source.invalid/ref?filter=sample")).review().sourceUrl());
-        assertNull(normalize(new InputReview("synthetic-store", "record",
+        assertNull(normalization.normalize(new InputReview("synthetic-store", "record",
                 "2026-12-01", "en", "Usable text", 5, "https://[")).review().sourceUrl());
     }
 }

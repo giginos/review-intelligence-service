@@ -3,10 +3,26 @@ package de.aikanet.reviews.importing;
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.EnumSet;
 import java.util.IllformedLocaleException;
 import java.util.Locale;
+import java.util.Properties;
 import java.util.regex.Pattern;
 
+import org.nibor.autolink.LinkExtractor;
+import org.nibor.autolink.LinkSpan;
+import org.nibor.autolink.LinkType;
+import org.springframework.stereotype.Component;
+import org.springframework.util.function.SingletonSupplier;
+
+import ai.philterd.phileas.PhileasConfiguration;
+import ai.philterd.phileas.policy.Policy;
+import ai.philterd.phileas.services.context.DefaultContextService;
+import ai.philterd.phileas.services.disambiguation.vector.InMemoryVectorService;
+import ai.philterd.phileas.services.filters.filtering.PlainTextFilterService;
+import ai.philterd.phileas.services.filters.filtering.PlainTextFilterService.PreparedPolicy;
+
+@Component
 final class ReviewNormalization {
 
     static final String SOURCE = "synthetic-store";
@@ -17,33 +33,26 @@ final class ReviewNormalization {
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Cs}]");
     private static final Pattern TEXT_CONTROL = Pattern.compile("[\\p{Cc}\\p{Cs}&&[^\\n\\t]]");
-    private static final String EMAIL_ATOM = "[\\p{L}\\p{M}\\p{N}!#$%&'*+/=?^_`{|}~.-]";
-    private static final String DOMAIN_CHARACTER = "[\\p{L}\\p{M}\\p{N}]";
-    private static final String DOMAIN_LABEL = DOMAIN_CHARACTER + "(?:[\\p{L}\\p{M}\\p{N}-]{0,61}"
-            + DOMAIN_CHARACTER + ")?";
-    private static final String TOP_LEVEL_DOMAIN = "[\\p{L}\\p{M}]{2,63}|xn--[a-z\\d-]{2,59}";
-    private static final String DNS_DOMAIN = "(?:" + DOMAIN_LABEL + "\\.){1,20}(?:" + TOP_LEVEL_DOMAIN + ")"
-            + "(?![\\p{L}\\p{M}\\p{N}-]|\\." + DOMAIN_CHARACTER + ")";
-    private static final String IP_DOMAIN = "\\[(?:(?:\\d{1,3}\\.){3}\\d{1,3}|IPv6:[a-f\\d:.]{2,45})]";
-    private static final Pattern EMAIL = Pattern.compile(
-            "(?iu)(?<!" + EMAIL_ATOM + ")(?:\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){1,62}\"|"
-            + EMAIL_ATOM + "{1,64})@(?:" + IP_DOMAIN + "|" + DNS_DOMAIN + ")");
-    private static final Pattern TEXT_DATE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
-    private static final String PARENTHESIZED_AREA = "\\(\\d{2,5}\\)";
-    private static final Pattern PHONE_PREFIX = Pattern.compile(
-            "(?:\\+\\d{0,3}(?:\\h{1,3}(?:\\d{1,3}|" + PARENTHESIZED_AREA + "))?|"
-            + PARENTHESIZED_AREA + ")\\h{0,3}$");
-    private static final int PHONE_PREFIX_LOOKBACK = 17;
-    private static final Pattern PHONE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}])(?:" + PARENTHESIZED_AREA + "[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
-            + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
-            + "(?:\\h{0,3}(?i:ext\\.?|x|#)\\h{0,3}\\d{1,12})?(?![\\p{L}\\p{N}])");
+    private static final LinkExtractor EMAIL_ADDRESSES = LinkExtractor.builder()
+            .linkTypes(EnumSet.of(LinkType.EMAIL)).build();
+    private static final String PHONE_POLICY = """
+            REDACT PHONE_NUMBER WITH REDACT (format = '[•••]') OPTIONS (region = 'US', leniency = 'STRICT_GROUPING');
+            """;
 
-    private ReviewNormalization() {
+    private final SingletonSupplier<PreparedPolicy> contactRedaction =
+            SingletonSupplier.of(ReviewNormalization::prepareContactRedaction);
+
+    private static PreparedPolicy prepareContactRedaction() {
+        try {
+            var filter = new PlainTextFilterService(new PhileasConfiguration(new Properties()),
+                    new DefaultContextService(), new InMemoryVectorService(), null);
+            return filter.prepare(Policy.fromPhiSQL(PHONE_POLICY));
+        } catch (Exception _) {
+            throw new ContactRedactionFailure();
+        }
     }
 
-    static Candidate normalize(SyntheticJson.InputReview input) {
+    Candidate normalize(SyntheticJson.InputReview input) {
         String source = key(input.sourceId());
         String id = key(input.sourceReviewId());
         if (source == null || id == null) {
@@ -66,33 +75,30 @@ final class ReviewNormalization {
         return key.isEmpty() || key.codePointCount(0, key.length()) > 128 ? null : key;
     }
 
-    private static String minimize(String input) {
+    private String minimize(String input) {
         if (input == null) {
             return "";
         }
         String text = input.replace("\r\n", "\n").replace('\r', '\n');
         text = TEXT_CONTROL.matcher(text).replaceAll(" ");
-        text = EMAIL.matcher(text).replaceAll("[•••]");
-        return redactTelephones(text).strip();
-    }
-
-    private static String redactTelephones(String text) {
-        var dates = TEXT_DATE.matcher(text);
-        var redacted = new StringBuilder(text.length());
-        int start = 0;
-        while (dates.find()) {
-            if (date(dates.group()) == null || followsPhonePrefix(text, dates.start())) {
-                continue;
-            }
-            redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]"));
-            redacted.append(dates.group());
-            start = dates.end();
+        try {
+            return contactRedaction.obtain().filter("synthetic-import", redactEmails(text)).getFilteredText().strip();
+        } catch (Exception _) {
+            throw new ContactRedactionFailure();
         }
-        return redacted.append(PHONE.matcher(text.substring(start)).replaceAll("[•••]")).toString();
     }
 
-    private static boolean followsPhonePrefix(String text, int start) {
-        return PHONE_PREFIX.matcher(text).region(Math.max(0, start - PHONE_PREFIX_LOOKBACK), start).find();
+    private static String redactEmails(String text) {
+        var redacted = new StringBuilder(text.length());
+        String matchingText = text.replace('\u00a0', ' ').replace('\u202f', ' ').replace('\u2007', ' ');
+        for (var span : EMAIL_ADDRESSES.extractSpans(matchingText)) {
+            if (span instanceof LinkSpan) {
+                redacted.append("[•••]");
+            } else {
+                redacted.append(text, span.getBeginIndex(), span.getEndIndex());
+            }
+        }
+        return redacted.toString();
     }
 
     private static LocalDate date(String input) {
@@ -159,6 +165,9 @@ final class ReviewNormalization {
     }
 
     record Candidate(StoredReview review, Outcome outcome) {
+    }
+
+    static final class ContactRedactionFailure extends RuntimeException {
     }
 
     enum Outcome {

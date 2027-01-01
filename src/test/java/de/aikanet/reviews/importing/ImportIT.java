@@ -2,6 +2,7 @@ package de.aikanet.reviews.importing;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -27,18 +28,22 @@ class ImportIT {
         String migrator = required("ARI_TEST_MIGRATOR_PASS");
         String app = required("ARI_TEST_APP_PASS");
         var appEnvironment = Map.of("ARI_DATABASE_URL", DATABASE, "ARI_APP_PASSWORD", app,
-                "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner");
+                "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner",
+                "JDK_JAVA_OPTIONS", "-Duser.language=ar -Duser.country=EG");
 
         var migration = PackagedCli.run(temp,
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
         assertEquals(0, migration.exitCode(), migration.log());
 
-        String synthetic = review("shared-id", "Helpful detail. Contact reader@bücher.invalid. Call (555) 010-2048ext123 2026-12-01.");
+        String feedback = "Helpful detail. ".repeat(1_000);
+        String synthetic = review("shared-id", feedback + "Contact reader@example.invalid. "
+                + "Call +1 202 555 0142 ext 123. Delivered 2026-02-02  55 boxes intact.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
         assertEquals(0, first.exitCode(), first.log());
         assertTrue(first.log().contains("raw=2 eligible=1"));
         assertTrue(first.log().contains("DUPLICATE_ID=1"));
+        assertNoContactDiagnostics(first);
 
         var repeated = PackagedCli.run(temp, input, appEnvironment, "import", "-");
         assertEquals(0, repeated.exitCode(), repeated.log());
@@ -52,9 +57,13 @@ class ImportIT {
             var snapshots = context.getBean(SnapshotRepository.class);
             var retained = reviews.findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("shared-id"));
             assertEquals(1, retained.size());
-            assertEquals("Helpful detail. Contact [•••]. Call [•••] 2026-12-01.", retained.getFirst().reviewText());
+            assertEquals(feedback + "Contact [•••]. Call [•••]. Delivered 2026-02-02  55 boxes intact.",
+                    retained.getFirst().reviewText());
             long reviewCount = reviews.count();
             long snapshotCount = snapshots.count();
+            verifyRedactionFailure(temp, appEnvironment);
+            assertEquals(snapshotCount, snapshots.count());
+            assertEquals(reviewCount, reviews.count());
 
             Path malformed = Files.writeString(temp.resolve("broken.json"), "{not-json");
             assertEquals(2, run(temp, appEnvironment, malformed).exitCode());
@@ -92,6 +101,24 @@ class ImportIT {
                     .findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("concurrent-id"));
             assertEquals(1, concurrent.size());
         }
+    }
+
+    private static void verifyRedactionFailure(Path temp, Map<String, String> environment)
+            throws Exception {
+        var invalid = new HashMap<>(environment);
+        invalid.compute("JDK_JAVA_OPTIONS", (_, options) -> options + " -Dregex.timeout.ms=invalid");
+        Path input = write(temp, "redaction-failure.json", review("uncommitted-redaction-failure",
+                "Another review. Contact reader@example.invalid or +1 202 555 0142."));
+        var failed = run(temp, invalid, input);
+        assertEquals(1, failed.exitCode(), failed.log());
+        assertTrue(failed.log().contains("Import failed during contact redaction."));
+        assertNoContactDiagnostics(failed);
+    }
+
+    private static void assertNoContactDiagnostics(PackagedCli.Result result) {
+        String diagnostics = result.log() + result.output();
+        assertFalse(diagnostics.contains("reader@example.invalid"));
+        assertFalse(diagnostics.contains("202 555 0142"));
     }
 
     private static void verifyConcurrentImport(Path temp, Map<String, String> environment) throws Exception {

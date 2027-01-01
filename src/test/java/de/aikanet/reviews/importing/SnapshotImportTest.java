@@ -23,7 +23,7 @@ class SnapshotImportTest {
 
     @Test
     void countsDuplicatesConflictsAndQualityExclusionsInPrecedenceOrder() {
-        var retained = input("ok", "A product note. Ask reader@example.invalid\r\nCall 555-010-2048");
+        var retained = input("ok", "A product note. Ask reader@example.invalid\r\nCall (202) 555-0142");
         var conflicting = input("conflict", "Variant one");
         var batch = List.of(retained, retained, conflicting, input("conflict", "Variant two"),
                 input(null, ""), new InputReview("synthetic-store", "empty", null, null, "", null, null), input("punctuation", "!!"),
@@ -33,6 +33,7 @@ class SnapshotImportTest {
                 new InputReview("synthetic-store", "language", "2026-12-01", "en_!", "A note", null, null));
 
         DatasetSnapshot first = importer().importReviews(batch);
+        assertEquals(2, first.profileVersion());
         assertEquals(11, first.rawCount());
         assertEquals(1, first.eligibleCount());
         assertEquals(Set.of(outcome("DUPLICATE_ID", 1), outcome("CONFLICTING_ID", 2),
@@ -59,7 +60,7 @@ class SnapshotImportTest {
                 new InputReview("synthetic-store", "one", "2026-12-01", "EN", "Same text", null,
                         "https://source.invalid/review?token=fixture"),
                 new InputReview("synthetic-store", "two", "2026-12-01", "en", "Same text", null, "http://["),
-                new InputReview("synthetic-store", "phone", "2026-12-01", "en", "+1 555 010 2048", null, null),
+                new InputReview("synthetic-store", "phone", "2026-12-01", "en", "+1 202 555 0142", null, null),
                 new InputReview("synthetic-store", "bad\u0000id", "2026-12-01", "en", "A note", null, null));
         DatasetSnapshot result = importer().importReviews(batch);
         assertEquals(2, result.eligibleCount());
@@ -93,7 +94,7 @@ class SnapshotImportTest {
             }
             default -> throw new AssertionError(method + Arrays.toString(args));
         });
-        return new SnapshotImport(reviewRepo, snapshotRepo);
+        return new SnapshotImport(reviewRepo, snapshotRepo, new ReviewNormalization());
     }
 
     private static ImportOutcome outcome(String reason, int count) {

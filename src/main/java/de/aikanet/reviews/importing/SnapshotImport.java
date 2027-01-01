@@ -22,14 +22,16 @@ import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
 @Service
 class SnapshotImport {
 
-    private static final int PROFILE_VERSION = 1;
+    static final int PROFILE_VERSION = 2;
 
     private final ReviewRepository reviews;
     private final SnapshotRepository snapshots;
+    private final ReviewNormalization normalization;
 
-    SnapshotImport(ReviewRepository reviews, SnapshotRepository snapshots) {
+    SnapshotImport(ReviewRepository reviews, SnapshotRepository snapshots, ReviewNormalization normalization) {
         this.reviews = reviews;
         this.snapshots = snapshots;
+        this.normalization = normalization;
     }
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -54,9 +56,9 @@ class SnapshotImport {
                 ReviewNormalization.LANGUAGE, input.size(), retained.size(), excluded, retained)));
     }
 
-    private static Map<String, List<Candidate>> group(List<SyntheticJson.InputReview> input,
-                                                     Map<Outcome, Integer> outcomes) {
-        return input.stream().map(ReviewNormalization::normalize)
+    private Map<String, List<Candidate>> group(List<SyntheticJson.InputReview> input,
+                                               Map<Outcome, Integer> outcomes) {
+        return input.stream().map(normalization::normalize)
                 .filter(candidate -> {
                     if (candidate.review() != null) {
                         return true;

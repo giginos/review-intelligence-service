@@ -1,6 +1,7 @@
 package de.aikanet.reviews.precheck;
 
 import java.time.DateTimeException;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -50,9 +51,10 @@ public final class PrecheckCommand {
     private static int writeReport(PrecheckService.Report report, Logger logger) {
         var run = report.run();
         var result = report.eligibility();
-        logger.info("Run %d: mode=standalone snapshot=%d as-of=%s raw=%d eligible=%d minimum=%d shortfall=%d"
-                .formatted(run.id(), run.snapshotId(), run.asOfDate(), result.rawCount(),
-                        result.eligibleCount(), run.minimum(), result.shortfall()));
+        logger.info(String.format(Locale.ROOT,
+                "Run %d: mode=standalone snapshot=%d as-of=%s raw=%d eligible=%d minimum=%d shortfall=%d",
+                run.id(), run.snapshotId(), run.asOfDate(), result.rawCount(),
+                result.eligibleCount(), run.minimum(), result.shortfall()));
         writeCounts(logger, "excluded", result.exclusions());
         writeCounts(logger, "source", result.sources());
         writeCounts(logger, "company", result.companies());
@@ -68,7 +70,8 @@ public final class PrecheckCommand {
     }
 
     private static void writeCounts(Logger logger, String dimension, Map<String, Integer> counts) {
-        new TreeMap<>(counts).forEach((label, count) -> logger.info("%s.%s=%d".formatted(dimension, label, count)));
+        new TreeMap<>(counts).forEach((label, count) ->
+                logger.info(String.format(Locale.ROOT, "%s.%s=%d", dimension, label, count)));
     }
 
     private static int missingSnapshot(Logger logger) {
