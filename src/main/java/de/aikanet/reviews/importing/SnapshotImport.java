@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -27,17 +28,21 @@ class SnapshotImport {
     private final ReviewRepository reviews;
     private final SnapshotRepository snapshots;
     private final ReviewNormalization normalization;
+    private final RevokedReviews revoked;
 
-    SnapshotImport(ReviewRepository reviews, SnapshotRepository snapshots, ReviewNormalization normalization) {
+    SnapshotImport(ReviewRepository reviews, SnapshotRepository snapshots, ReviewNormalization normalization,
+                   RevokedReviews revoked) {
         this.reviews = reviews;
         this.snapshots = snapshots;
         this.normalization = normalization;
+        this.revoked = revoked;
     }
 
-    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    @Transactional(isolation = Isolation.SERIALIZABLE)
     public DatasetSnapshot importReviews(List<SyntheticJson.InputReview> input) {
         var outcomes = new EnumMap<Outcome, Integer>(Outcome.class);
         var groups = group(input, outcomes);
+        excludeRevoked(groups, outcomes);
         Map<String, StoredReview> existing = groups.isEmpty() ? Map.of()
                 : reviews.findBySourceIdAndSourceReviewIdIn(ReviewNormalization.SOURCE, groups.keySet()).stream()
                         .collect(Collectors.toMap(StoredReview::sourceReviewId, review -> review));
@@ -54,6 +59,19 @@ class SnapshotImport {
         return snapshots.findBySnapshotKey(snapshotKey).orElseGet(() -> snapshots.save(new DatasetSnapshot(
                 null, snapshotKey, PROFILE_VERSION, ReviewNormalization.COMPANY, ReviewNormalization.TYPE,
                 ReviewNormalization.LANGUAGE, input.size(), retained.size(), excluded, retained)));
+    }
+
+    private void excludeRevoked(Map<String, List<Candidate>> groups, Map<Outcome, Integer> outcomes) {
+        var revokedKeys = new HashSet<String>();
+        var keys = groups.keySet().stream().map(RevokedReviews.Key::digest).toList();
+        revoked.findAllById(keys).forEach(key -> revokedKeys.add(key.id()));
+        groups.entrySet().removeIf(entry -> {
+            if (!revokedKeys.contains(RevokedReviews.Key.digest(entry.getKey()))) {
+                return false;
+            }
+            outcomes.merge(Outcome.REVOKED_ID, entry.getValue().size(), Integer::sum);
+            return true;
+        });
     }
 
     private Map<String, List<Candidate>> group(List<SyntheticJson.InputReview> input,

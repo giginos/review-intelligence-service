@@ -13,22 +13,23 @@ import de.aikanet.reviews.importing.SnapshotEvidence.Scope;
 
 @Table(name = "analysis_result", schema = "ari")
 record StoredAnalysis(@Id Long id, @Embedded(onEmpty = Embedded.OnEmpty.USE_EMPTY) Context context,
-                      State state, String failureReason, long matchedCount,
+                      State state, String failureReason, long matchedCount, String reuseKey,
                       @MappedCollection(idColumn = "result_id") Set<Group> groups,
                       @MappedCollection(idColumn = "result_id") Set<Evidence> evidence) {
 
-    static StoredAnalysis completed(Context context, EvidenceGrouping.Grouped grouped) {
+    static StoredAnalysis completed(Context context, EvidenceGrouping.Grouped grouped, String reuseKey) {
         var groups = grouped.groups().stream().map(group -> new Group(group.theme(), group.candidate()))
                 .collect(Collectors.toUnmodifiableSet());
         var evidence = grouped.groups().stream().flatMap(group -> group.evidence().stream()
                 .map(need -> new Evidence(context.snapshotId(), need.reviewId(), need.theme(), need.excerpt(),
                         group.requests().get(need.reviewId()))))
                 .collect(Collectors.toUnmodifiableSet());
-        return new StoredAnalysis(null, context, State.COMPLETED, null, grouped.matchedCount(), groups, evidence);
+        return new StoredAnalysis(null, context, State.COMPLETED, null, grouped.matchedCount(), reuseKey,
+                groups, evidence);
     }
 
     static StoredAnalysis stopped(Context context, State state, String reason) {
-        return new StoredAnalysis(null, context, state, reason, 0, Set.of(), Set.of());
+        return new StoredAnalysis(null, context, state, reason, 0, null, Set.of(), Set.of());
     }
 
     enum State {

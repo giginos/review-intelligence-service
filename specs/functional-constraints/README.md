@@ -48,6 +48,8 @@ P5 adds `analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]` and `result RESULT_ID` for th
 
 Reopen by result ID through local PostgreSQL. Reopening performs no pre-check, extraction, import or external requests. The CLI reports scope, outcomes, limitations, review IDs and counts. Evidence excerpts are stored for later evidence inspection and stay out of CLI logs.
 
+P6 ordinary `analyze` reuses a completed result, including one with no candidates, when the immutable snapshot, effective date and minimum, adapter, extraction schema, processing and grouping versions match. The synthetic scope and import profile are fixed by the snapshot. A cache hit returns the original result and pre-check IDs without running pre-check or extraction again. `analyze-fresh` explicitly recomputes for evaluation without replacing the ordinary reusable result. Blocked and failed runs remain viewable while their snapshots are available and are never reused for processing. Previously stored results without a reuse key remain viewable.
+
 ## FC-008 Economic simulation
 
 Simulate economic impact deterministically using explicit user assumptions. Display those assumptions and the calculation alongside the output.
@@ -55,6 +57,8 @@ Simulate economic impact deterministically using explicit user assumptions. Disp
 ## FC-009 Evidence updates and invalidation
 
 Handle review edits, removals and rights changes. Invalidate affected snapshots, artifact caches and results. Persist a provider cursor only in sync with successfully committed import progress, where cursors are available.
+
+For the synthetic POC, `revoke review SOURCE_REVIEW_ID` removes one stored review by its synthetic import key. `revoke snapshot SNAPSHOT_ID` removes all stored review records in that snapshot, including records shared with other snapshots. Both operations remove every affected snapshot, its pre-checks and its results, including stored excerpts and reuse entries, in one database transaction. A revoked or unknown snapshot or result is unavailable by ID. Preserve unrelated reviews and snapshots. A failed operation leaves all prior data intact. Retain only a SHA-256 key derived from the canonical synthetic source review ID to reject stale re-imports as `REVOKED_ID`. This retention is scoped to the bundled synthetic source, with real provider revocation and retention policy pending under [PRIV-003](../non-functional-constraints/privacy.md). See [ADR 003](../../docs/adr/003-synthetic-artifact-lifecycle.md).
 
 ## FC-010 Analysis pre-check
 

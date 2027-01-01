@@ -7,6 +7,7 @@ import de.aikanet.reviews.importing.ImportCommand;
 import de.aikanet.reviews.importing.MigrationCommand;
 import de.aikanet.reviews.precheck.PrecheckCommand;
 import de.aikanet.reviews.results.AnalysisCommand;
+import de.aikanet.reviews.retention.RevocationCommand;
 
 public class AriApplication {
 
@@ -29,8 +30,8 @@ public class AriApplication {
     private static int command(String[] args, Logger logger) {
         return switch (args[0]) {
             case "import" -> importReviews(args, logger);
-            case "precheck", "extract", "analyze" -> snapshotCommand(args, logger);
-            case "result" -> reopenResult(args, logger);
+            case "precheck", "extract", "analyze", "analyze-fresh" -> snapshotCommand(args, logger);
+            case "result", "revoke" -> storedEvidenceCommand(args, logger);
             case null, default -> singleArgument(args, logger);
         };
     }
@@ -39,8 +40,16 @@ public class AriApplication {
         return args.length == 2 ? ImportCommand.run(args[1], System::getenv, logger) : unsupported(logger);
     }
 
+    private static int storedEvidenceCommand(String[] args, Logger logger) {
+        return "result".equals(args[0]) ? reopenResult(args, logger) : revoke(args, logger);
+    }
+
     private static int reopenResult(String[] args, Logger logger) {
         return args.length == 2 ? AnalysisCommand.run(args, System::getenv, logger) : unsupported(logger);
+    }
+
+    private static int revoke(String[] args, Logger logger) {
+        return args.length == 3 ? RevocationCommand.run(args, System::getenv, logger) : unsupported(logger);
     }
 
     private static int snapshotCommand(String[] args, Logger logger) {
@@ -75,7 +84,10 @@ public class AriApplication {
         logger.info("  precheck SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Check standalone analysis eligibility.");
         logger.info("  extract SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Extract structured needs with the synthetic adapter.");
         logger.info("  analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Run and store standalone synthetic analysis.");
+        logger.info("  analyze-fresh SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Recompute for evaluation.");
         logger.info("  result RESULT_ID  Reopen a stored analysis result.");
+        logger.info("  revoke review SOURCE_REVIEW_ID  Remove a synthetic review and dependent results.");
+        logger.info("  revoke snapshot SNAPSHOT_ID  Remove the snapshot's synthetic reviews and dependent results.");
         return 0;
     }
 

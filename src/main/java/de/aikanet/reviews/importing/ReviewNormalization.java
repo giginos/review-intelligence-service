@@ -67,7 +67,7 @@ final class ReviewNormalization {
         return new Candidate(review, quality(review));
     }
 
-    private static String key(String input) {
+    static String key(String input) {
         if (input == null || CONTROL.matcher(input).find()) {
             return null;
         }
@@ -171,7 +171,7 @@ final class ReviewNormalization {
     }
 
     enum Outcome {
-        INVALID_SOURCE_KEY, OUT_OF_SCOPE, CONFLICTING_ID, DUPLICATE_ID,
+        INVALID_SOURCE_KEY, OUT_OF_SCOPE, REVOKED_ID, CONFLICTING_ID, DUPLICATE_ID,
         STAR_ONLY, EMPTY_TEXT, UNUSABLE_TEXT, INVALID_DATE, INVALID_LANGUAGE, ELIGIBLE
     }
 }

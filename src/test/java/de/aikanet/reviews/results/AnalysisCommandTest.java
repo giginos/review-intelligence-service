@@ -36,7 +36,7 @@ class AnalysisCommandTest {
         assertTrue(log.messages().contains("Extraction adapter failed."));
         assertEquals(3, run(ANALYZE, StoredAnalysis.stopped(context(1), StoredAnalysis.State.BLOCKED, null)));
         assertTrue(log.messages().contains("reason=INSUFFICIENT_ELIGIBLE_REVIEWS"));
-        assertEquals(0, run(ANALYZE, StoredAnalysis.completed(context(0), EvidenceGrouping.group(List.of()))));
+        assertEquals(0, run(ANALYZE, StoredAnalysis.completed(context(0), EvidenceGrouping.group(List.of()), null)));
         assertTrue(log.messages().contains("status=EMPTY eligible=5 analyzed=5 matched=0"));
     }
 
@@ -46,7 +46,7 @@ class AnalysisCommandTest {
         String themeExcerpt = "A note about packaging.";
         var grouped = EvidenceGrouping.group(List.of(new Need(23, "packaging-access", excerpt),
                 new Need(23, "packaging-access", themeExcerpt)));
-        var stored = StoredAnalysis.completed(context(0), grouped);
+        var stored = StoredAnalysis.completed(context(0), grouped, null);
         assertEquals(1, stored.evidence().size());
         var evidence = stored.evidence().iterator().next();
         assertEquals(themeExcerpt, evidence.excerpt());
@@ -70,7 +70,8 @@ class AnalysisCommandTest {
         assertEquals(2, AnalysisCommand.run(REOPEN, ENVIRONMENT, log.logger(), (_, _, _) -> Optional.empty()));
         assertEquals(2, AnalysisCommand.run(ANALYZE, ENVIRONMENT, log.logger(), (_, _, _) -> Optional.empty()));
 
-        var broken = new StoredAnalysis(27L, context(0), StoredAnalysis.State.COMPLETED, null, 1, Set.of(), Set.of());
+        var broken = new StoredAnalysis(27L, context(0), StoredAnalysis.State.COMPLETED, null, 1, null,
+                Set.of(), Set.of());
         assertEquals(1, run(REOPEN, broken));
         assertTrue(log.messages().contains("Result not found."));
         assertTrue(log.messages().contains("Snapshot not found."));
