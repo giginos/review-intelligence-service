@@ -30,6 +30,10 @@ final class DeterministicAdapter implements Extractor.Adapter {
         return RULES.stream().anyMatch(rule -> rule.theme().equals(need.theme()) && rule.request().equals(need.excerpt()));
     }
 
+    static List<String> themes() {
+        return RULES.stream().map(Rule::theme).toList();
+    }
+
     private record Rule(String phrase, String theme, String request) {
 
         String excerpt(String text) {

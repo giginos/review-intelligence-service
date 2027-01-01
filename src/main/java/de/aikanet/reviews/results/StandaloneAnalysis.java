@@ -2,6 +2,7 @@ package de.aikanet.reviews.results;
 
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -10,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import de.aikanet.reviews.extraction.Extractor;
 import de.aikanet.reviews.importing.SnapshotEvidence;
+import de.aikanet.reviews.importing.SnapshotEvidence.ReviewText;
 import de.aikanet.reviews.precheck.CheckInput;
 import de.aikanet.reviews.precheck.PrecheckService;
 import de.aikanet.reviews.precheck.PrecheckService.Selection;
@@ -32,13 +34,15 @@ class StandaloneAnalysis {
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public Optional<StoredAnalysis> analyze(CheckInput input, boolean fresh) {
-        var extraction = Extractor.versions();
-        var versions = new StoredAnalysis.Versions(extraction.adapter(), extraction.schema(), extraction.processing(),
-                EvidenceGrouping.VERSION);
+        return analyze(input, fresh, new Extractor());
+    }
+
+    Optional<StoredAnalysis> analyze(CheckInput input, boolean fresh, Extractor extractor) {
+        var versions = versions(extractor);
         String key = fresh ? null : reuseKey(input, versions);
         var reusable = key == null ? Optional.<StoredAnalysis>empty() : results.findByReuseKey(key);
         return reusable.or(() -> select.apply(input)
-                .map(selection -> results.save(analyze(input, selection, versions, key))));
+                .map(selection -> results.save(analyze(input, selection, extractor, key))));
     }
 
     static String reuseKey(CheckInput input, StoredAnalysis.Versions versions) {
@@ -48,19 +52,35 @@ class StandaloneAnalysis {
                 + "/" + versions.groupingVersion();
     }
 
-    private static StoredAnalysis analyze(CheckInput input, Selection selection, StoredAnalysis.Versions versions,
+    private static StoredAnalysis analyze(CheckInput input, Selection selection, Extractor extractor,
                                           String reuseKey) {
-        var context = new StoredAnalysis.Context(selection.runId(), input.snapshotId(), input.minimum(),
-                input.asOfDate(), selection.eligibleCount(), selection.shortfall(), SnapshotEvidence.syntheticScope(),
-                versions, EvidenceGrouping.LIMITATION, EvidenceGrouping.UNCERTAINTY);
         if (selection.shortfall() > 0) {
-            return StoredAnalysis.stopped(context, StoredAnalysis.State.BLOCKED, null);
+            return StoredAnalysis.stopped(context(input, selection, extractor), StoredAnalysis.State.BLOCKED, null);
         }
         try {
-            var extracted = new Extractor().extract(selection);
-            return StoredAnalysis.completed(context, EvidenceGrouping.group(extracted.needs()), reuseKey);
+            var extracted = extractor.extract(selection);
+            var text = selection.reviews().stream().collect(Collectors.toMap(ReviewText::id, ReviewText::reviewText));
+            var evidence = EvidenceGrouping.group(extracted.needs(), need ->
+                    Extractor.isFixtureRequest(need) && need.excerpt().equals(text.get(need.reviewId())));
+            return StoredAnalysis.completed(context(input, selection, extractor), evidence, reuseKey);
         } catch (Extractor.Failure failure) {
-            return StoredAnalysis.stopped(context, StoredAnalysis.State.FAILED, failure.getMessage());
+            return StoredAnalysis.stopped(context(input, selection, extractor), StoredAnalysis.State.FAILED,
+                    failure.getMessage());
         }
+    }
+
+    private static StoredAnalysis.Context context(CheckInput input, Selection selection, Extractor extractor) {
+        var usage = extractor.usage();
+        String limitations = usage == null ? EvidenceGrouping.LIMITATION
+                : "Synthetic snapshot evaluated with a loopback model substitute. Evidence coverage does not measure "
+                + "live model quality, representativeness or commercial impact.";
+        return new StoredAnalysis.Context(selection.runId(), input.snapshotId(), input.minimum(),
+                input.asOfDate(), selection.eligibleCount(), selection.shortfall(), SnapshotEvidence.syntheticScope(),
+                versions(extractor), limitations, EvidenceGrouping.UNCERTAINTY, usage);
+    }
+
+    private static StoredAnalysis.Versions versions(Extractor extractor) {
+        var version = extractor.runVersions();
+        return new StoredAnalysis.Versions(version.adapter(), version.schema(), version.processing(), EvidenceGrouping.VERSION);
     }
 }

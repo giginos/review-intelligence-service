@@ -44,7 +44,7 @@ class ArtifactReuseTest {
         var input = new CheckInput(12, LocalDate.of(2026, 12, 30), 1);
         var versions = new StoredAnalysis.Versions("fixture", 1, 1, 1);
         var context = new StoredAnalysis.Context(7, 12, 1, input.asOfDate(), 1, 0,
-                SnapshotEvidence.syntheticScope(), versions, EvidenceGrouping.LIMITATION, EvidenceGrouping.UNCERTAINTY);
+                SnapshotEvidence.syntheticScope(), versions, EvidenceGrouping.LIMITATION, EvidenceGrouping.UNCERTAINTY, null);
         var previous = StoredAnalysis.completed(context, EvidenceGrouping.group(List.of()), "fixture-key");
         var cached = new StandaloneAnalysis(_ -> fail("Cache hit must skip selection"),
                 results(Optional.of(previous), _ -> fail("Cache hit must skip writes")));
