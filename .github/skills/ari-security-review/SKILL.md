@@ -1,6 +1,6 @@
 ---
 name: ari-security-review
-description: Review ARI security controls before publishing changes to hooks, credential handling, staged verification, or build and container isolation. Gather repository context and test invariants against the real consumers.
+description: Review ARI security controls before publication, including evidence lifecycle, database access, hooks, credential handling, staged verification, and build or container isolation. Test the governing invariants through the real consumers.
 license: MIT
 ---
 
@@ -23,6 +23,14 @@ license: MIT
 - Check normal success, a realistic rejection and any adjacent caller that shares the behavior. When a defect is reproduced, name the failed invariant and use the same test to check sibling formats and entry points before choosing the fix.
 - Treat review suggestions as hypotheses. Reproduce the reported behavior and challenge the proposed fix with an adjacent case that must still work. Keep the spec-backed behavior when a suggestion conflicts with it, and reply with the evidence. Capture recurring misses as a reusable review check or regression.
 - When adjacent formats must be treated differently, test both sides through to the stored or displayed result. For example, vary supported phone prefixes and separators and verify that standalone dates survive. When one command prints input for another, pass that value directly between packaged commands under a nondefault locale.
+
+## Review persisted data and role changes
+
+- Read the affected migrations in order, including the last schema that could accept data the candidate rejects. Trace reads, deletes, grants, foreign keys, triggers, and cascades that affect the changed path. A new constraint only protects writes it governs.
+- For invalidation, follow the stored dependency links separately from the rule that authorizes the operation. Seed a legacy link before the guard, vary each scope field used in a filter, and verify through the normal command that affected artifacts disappear and unrelated records survive.
+- For eligibility and blocked outcomes, follow each field from its database projection through validation, storage, and display. Verify a mismatched row stays visible long enough to record the required reason. Check that unavailable evidence is distinguishable from a measured zero and that existing results can still be reopened.
+- For permissions, verify both an existing role after upgrade and a role provisioned after migration whenever both are supported. Run the real consumer with the intended role, prove a denied operation, and check that fixture setup neither grants the permission under test nor drops coverage of another supported setup.
+- Give the independent reviewer the relevant prior schema and provisioning path as well as the candidate. Record the starting schema or role, the command exercised, and the observed result. A clean install or a successful build alone leaves upgrade behavior unverified.
 
 ## Gate publication on evidence
 
