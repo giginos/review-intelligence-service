@@ -90,7 +90,8 @@ final class ReviewNormalization {
 
     private static String redactEmails(String text) {
         var redacted = new StringBuilder(text.length());
-        for (var span : EMAIL_ADDRESSES.extractSpans(text)) {
+        String matchingText = text.replace('\u00a0', ' ').replace('\u202f', ' ').replace('\u2007', ' ');
+        for (var span : EMAIL_ADDRESSES.extractSpans(matchingText)) {
             if (span instanceof LinkSpan) {
                 redacted.append("[•••]");
             } else {
