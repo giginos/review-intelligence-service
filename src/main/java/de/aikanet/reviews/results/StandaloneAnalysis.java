@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import de.aikanet.reviews.extraction.Extractor;
-import de.aikanet.reviews.inference.InferenceConnector;
 import de.aikanet.reviews.importing.SnapshotEvidence;
 import de.aikanet.reviews.importing.SnapshotEvidence.ReviewText;
 import de.aikanet.reviews.precheck.CheckInput;
@@ -38,12 +37,7 @@ class StandaloneAnalysis {
         return analyze(input, fresh, new Extractor());
     }
 
-    @Transactional(isolation = Isolation.REPEATABLE_READ)
-    public Optional<StoredAnalysis> analyzeWithConnector(CheckInput input, boolean fresh, InferenceConnector connector) {
-        return analyze(input, fresh, Extractor.using(connector));
-    }
-
-    private Optional<StoredAnalysis> analyze(CheckInput input, boolean fresh, Extractor extractor) {
+    Optional<StoredAnalysis> analyze(CheckInput input, boolean fresh, Extractor extractor) {
         var versions = versions(extractor);
         String key = fresh ? null : reuseKey(input, versions);
         var reusable = key == null ? Optional.<StoredAnalysis>empty() : results.findByReuseKey(key);

@@ -74,7 +74,7 @@ public final class OpenAiResponsesConnector implements InferenceConnector, AutoC
         var call = HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Content-Type", "application/json").header("Accept", "application/json")
                 .POST(singleUseBody(body)).build();
-        return decode(exchange(call), request.maxOutputTokens());
+        return decode(exchange(call));
     }
 
     private byte[] encode(Request request) {
@@ -112,7 +112,7 @@ public final class OpenAiResponsesConnector implements InferenceConnector, AutoC
         }
     }
 
-    private Response decode(HttpResponse<byte[]> response, int maxOutputTokens) {
+    private Response decode(HttpResponse<byte[]> response) {
         require(response.statusCode() == 200);
         var root = MAPPER.readTree(response.body());
         require("completed".equals(root.path("status").stringValue())
@@ -124,7 +124,7 @@ public final class OpenAiResponsesConnector implements InferenceConnector, AutoC
                 && "assistant".equals(message.path("role").stringValue())
                 && "completed".equals(message.path("status").stringValue()));
         var usage = root.path("usage");
-        return new Response(text(message), tokens(usage, maxOutputTokens));
+        return new Response(text(message), tokens(usage));
     }
 
     private static String text(JsonNode message) {
@@ -135,11 +135,11 @@ public final class OpenAiResponsesConnector implements InferenceConnector, AutoC
         return text.path("text").stringValue();
     }
 
-    private static Tokens tokens(JsonNode usage, int maxOutputTokens) {
+    private static Tokens tokens(JsonNode usage) {
         var input = usage.path("input_tokens");
         var output = usage.path("output_tokens");
         require(input.isIntegralNumber() && input.canConvertToInt());
-        require(output.isIntegralNumber() && output.canConvertToInt() && output.intValue() <= maxOutputTokens);
+        require(output.isIntegralNumber() && output.canConvertToInt());
         return new Tokens(input.intValue(), output.intValue());
     }
 

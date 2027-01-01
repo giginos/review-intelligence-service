@@ -21,6 +21,10 @@ public class SnapshotCatalog {
         return snapshots.findById(id).map(this::evidence);
     }
 
+    public boolean exists(long id) {
+        return snapshots.existsById(id);
+    }
+
     public List<SnapshotEvidence.ReviewText> readText(SnapshotEvidence snapshot) {
         var ids = snapshot.reviews().stream().map(SnapshotEvidence.Review::id).sorted().toList();
         var retained = reviews.findTextByIdInOrderById(ids);

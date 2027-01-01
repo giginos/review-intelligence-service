@@ -56,7 +56,7 @@ Reopen by result ID through local PostgreSQL. Reopening performs no pre-check, e
 
 P6 ordinary `analyze` reuses a completed result, including one with no candidates, when the immutable snapshot, effective date and minimum, adapter, extraction schema, processing and grouping versions match. The synthetic scope and import profile are fixed by the snapshot. A cache hit returns the original result and pre-check IDs without running pre-check or extraction again. `analyze-fresh` explicitly recomputes for evaluation without replacing the ordinary reusable result. Blocked and failed runs remain viewable while their snapshots are available and are never reused for processing. Previously stored results without a reuse key remain viewable.
 
-P8 includes the connector and immutable model identity and prompt version in compatibility. It records attempt and token counts on the loopback substitute path, with unknown token totals on a failed exchange. Stored usage describes the original run. Reuse and reopening do not add invocations, and no paid path is enabled.
+P8 includes the connector and immutable model identity and prompt version in compatibility. A transaction-scoped snapshot claim serializes connector analysis before dispatch. Concurrent equivalent analyses recheck reuse after the earlier transaction finishes. Rollback releases the claim. Record attempt and token counts on the loopback substitute path, including known counts for rejected over-budget output and unknown totals on a failed exchange. Stored usage describes the original run. Reuse and reopening do not add invocations, and no paid path is enabled.
 
 ## FC-008 Economic simulation
 
