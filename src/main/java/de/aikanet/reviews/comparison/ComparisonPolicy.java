@@ -136,7 +136,7 @@ final class ComparisonPolicy {
         }
         var reviews = snapshot.data().reviews();
         return new ComparisonReport.Distribution(counts(reviews, Review::sourceId), counts(reviews, Review::companyId),
-                counts(reviews, Review::reviewType));
+                counts(reviews, Review::reviewType), counts(reviews, Review::language));
     }
 
     private static Map<String, Integer> counts(List<Review> reviews, Function<Review, String> dimension) {

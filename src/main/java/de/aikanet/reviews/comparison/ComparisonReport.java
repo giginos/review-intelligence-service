@@ -27,13 +27,17 @@ public record ComparisonReport(Status status, String reason, int minimum, String
                          int shortfall, Map<String, Integer> exclusions, Map<String, Integer> ages, Distribution distribution) {
     }
 
-    public record Distribution(Map<String, Integer> sources, Map<String, Integer> companies, Map<String, Integer> reviewTypes) {
+    public record Distribution(Map<String, Integer> sources, Map<String, Integer> companies, Map<String, Integer> reviewTypes,
+                               Map<String, Integer> languages) {
     }
 
     public record Theme(String name, Side target, Side comparator, Candidate hypothesis) {
     }
 
     public record Side(int matched, int eligible, BigDecimal percent, List<Evidence> evidence) {
+        int compareRate(Side other) {
+            return Long.compare((long) matched * other.eligible, (long) other.matched * eligible);
+        }
     }
 
     public record Evidence(String reviewId, String excerpt, boolean supportingRequest) {

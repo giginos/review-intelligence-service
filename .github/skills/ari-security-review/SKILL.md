@@ -32,6 +32,13 @@ license: MIT
 - For permissions, verify both an existing role after upgrade and a role provisioned after migration whenever both are supported. Run the real consumer with the intended role, prove a denied operation, and check that fixture setup neither grants the permission under test nor drops coverage of another supported setup.
 - Give the independent reviewer the relevant prior schema and provisioning path as well as the candidate. Record the starting schema or role, the command exercised, and the observed result. A clean install or a successful build alone leaves upgrade behavior unverified.
 
+## Check acceptance scenarios through the user workflow
+
+- For each acceptance example, check its specific outcome through every supported reader and command that the example names. Reopen persisted success and rejection results. Exercise separate lifecycle commands even when they share database logic.
+- Vary each condition of a decision independently. Include a case where one condition passes while another fails. For displayed decisions, include inputs that become indistinguishable after rounding or normalization and verify the display still explains the decision.
+- When changing a test fixture, list the behaviors it previously proved and check that each still has direct coverage with the relevant entry point, configuration, and identity.
+- When available, run Copilot on the uncommitted changes before publishing. In IntelliJ, use [Copilot: Review Code Changes](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-code-review?tool=jetbrains) in the Commit tool window. Reconcile findings with the specs and keep the GitHub review on the final PR head.
+
 ## Gate publication on evidence
 
 Treat a confirmed mismatch between the governing spec and implemented behavior as a merge blocker, including when a review suggestion introduced it. Verify the corrected behavior against the owning clause on the exact candidate.

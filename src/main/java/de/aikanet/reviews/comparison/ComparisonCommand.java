@@ -102,11 +102,11 @@ public final class ComparisonCommand {
         logger.info("Import exclusions=" + counts(cohort.exclusions()) + " ages=" + counts(cohort.ages()));
         var distribution = cohort.distribution();
         if (distribution == null) {
-            logger.info("Retained source, company and review-type distributions unavailable.");
+            logger.info("Retained scope distributions unavailable.");
             return;
         }
         logger.info("Retained sources=" + counts(distribution.sources()) + " companies=" + counts(distribution.companies())
-                + " review-types=" + counts(distribution.reviewTypes()));
+                + " review-types=" + counts(distribution.reviewTypes()) + " languages=" + counts(distribution.languages()));
     }
 
     private static String counts(Map<String, Integer> counts) {
@@ -117,12 +117,21 @@ public final class ComparisonCommand {
         logger.info("Theme: " + theme.name());
         writeSide("Target", theme.target(), logger);
         writeSide("Comparator", theme.comparator(), logger);
+        writeRoundedRateNote(theme, logger);
         if (theme.hypothesis() != null) {
             var candidate = theme.hypothesis();
             var support = theme.target().evidence().stream().filter(ComparisonReport.Evidence::supportingRequest)
                     .map(ComparisonReport.Evidence::reviewId).toList();
             logger.info("Unverified hypothesis: " + candidate.hypothesis() + " Supporting reviews: " + support);
             logger.info("KPI=" + candidate.kpi() + " | Validation action: " + candidate.validationAction());
+        }
+    }
+
+    private static void writeRoundedRateNote(ComparisonReport.Theme theme, Logger logger) {
+        int order = theme.target().compareRate(theme.comparator());
+        if (order != 0 && theme.target().percent().compareTo(theme.comparator().percent()) == 0) {
+            String higher = order > 0 ? "Target" : "Comparator";
+            logger.info("Rounded rates match. " + higher + " has the higher exact rate.");
         }
     }
 

@@ -102,6 +102,7 @@ class ComparisonPolicyTest {
         var data = new SnapshotEvidence(2, 1, 1, Map.of(), List.of(wrongLanguage));
         var assessment = ComparisonPolicy.assess(INPUT, target, new ComparisonSnapshot(scope, data, true));
         assertEquals("MISMATCHED_LANGUAGE", assessment.reason());
+        assertEquals(Map.of("de", 1), assessment.comparator().counts().distribution().languages());
         assertEquals(1, assessment.comparator().counts().retained());
         assertEquals(Map.of("DAYS_0_30", 1), assessment.comparator().counts().ages());
     }

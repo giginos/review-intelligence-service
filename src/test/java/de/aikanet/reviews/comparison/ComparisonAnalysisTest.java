@@ -77,6 +77,33 @@ class ComparisonAnalysisTest {
     }
 
     @Test
+    void higherTargetRateStillRequiresAQualifyingTargetRequest() {
+        var service = service(500, reviews -> reviews.stream().map(item -> switch ((int) item.id()) {
+            case 1, 2 -> new ReviewText(item.id(), "This parcel was easier to open.");
+            case 1001 -> new ReviewText(item.id(), REQUEST);
+            default -> new ReviewText(item.id(), "Neutral text.");
+        }).toList());
+        service.compare(INPUT).orElseThrow();
+        var theme = results.find(41).orElseThrow().report().themes().getFirst();
+        assertEquals(2, theme.target().matched());
+        assertEquals(1, theme.comparator().matched());
+        assertTrue(theme.comparator().evidence().getFirst().supportingRequest());
+        assertNull(theme.hypothesis());
+    }
+
+    @Test
+    void explainsDifferentExactRatesWhenDisplayedRatesTie() {
+        var service = service(501, 502, reviews -> reviews.stream().map(item ->
+                new ReviewText(item.id(), item.id() == 1 || item.id() == 1001 ? REQUEST : "Neutral text.")).toList());
+        var result = service.compare(INPUT).orElseThrow();
+        var theme = result.report().themes().getFirst();
+        assertEquals(theme.target().percent(), theme.comparator().percent());
+        assertNotNull(theme.hypothesis());
+        ComparisonCommand.write(result, log.logger());
+        assertTrue(log.messages().contains("Rounded rates match. Target has the higher exact rate."));
+    }
+
+    @Test
     void storesBlockedOutcomesWithoutLoadingTextAndRejectsUnknownSnapshots() {
         var service = service(499, _ -> fail("Blocked comparison read review text"));
         var blocked = service.compare(INPUT).orElseThrow();
@@ -101,7 +128,11 @@ class ComparisonAnalysisTest {
     }
 
     private ComparisonAnalysis service(int comparatorSize, Function<List<Review>, List<ReviewText>> text) {
-        var data = Map.of(1L, snapshot(SyntheticCohort.TARGET, 500, DATE, DATE),
+        return service(500, comparatorSize, text);
+    }
+
+    private ComparisonAnalysis service(int targetSize, int comparatorSize, Function<List<Review>, List<ReviewText>> text) {
+        var data = Map.of(1L, snapshot(SyntheticCohort.TARGET, targetSize, DATE, DATE),
                 2L, snapshot(SyntheticCohort.COMPARATOR, comparatorSize, DATE, DATE));
         return new ComparisonAnalysis(id -> Optional.ofNullable(data.get(id)), text, results);
     }

@@ -86,7 +86,7 @@ class ComparisonAnalysis {
     private static ComparisonReport.Theme theme(String name, Group target, Group comparator, Assessment assessment) {
         var left = side(target, assessment.target().counts().eligible());
         var right = side(comparator, assessment.comparator().counts().eligible());
-        boolean higherTargetRate = (long) left.matched() * right.eligible() > (long) right.matched() * left.eligible();
+        boolean higherTargetRate = left.compareRate(right) > 0;
         var hypothesis = target != null && higherTargetRate ? target.candidate() : null;
         return new ComparisonReport.Theme(name, left, right, hypothesis);
     }

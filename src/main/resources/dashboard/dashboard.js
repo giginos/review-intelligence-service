@@ -89,7 +89,8 @@ function showCohort(panel, anchor, label, cohort) {
         'Retained review ages': describeCounts(cohort.ages),
         'Retained sources': describeCounts(cohort.distribution?.sources),
         'Retained companies': describeCounts(cohort.distribution?.companies),
-        'Retained review types': describeCounts(cohort.distribution?.reviewTypes)
+        'Retained review types': describeCounts(cohort.distribution?.reviewTypes),
+        'Retained languages': describeCounts(cohort.distribution?.languages)
     });
 }
 
@@ -103,7 +104,8 @@ function describeCounts(counts) {
 
 function showComparisonTheme(parent, theme) {
     const details = appendText(parent, 'details');
-    appendText(details, 'summary', `${theme.name} · Target ${theme.target.percent}% · Comparator ${theme.comparator.percent}%`);
+    appendText(details, 'summary', `${theme.name} · Target ${theme.target.percent}% · Comparator ${theme.comparator.percent}%`
+        + roundedRateNote(theme.target, theme.comparator));
     if (theme.hypothesis) {
         showFields(appendText(details, 'dl'), {
             'Unverified hypothesis': theme.hypothesis.hypothesis,
@@ -115,6 +117,19 @@ function showComparisonTheme(parent, theme) {
     }
     showComparisonSide(details, 'Target', theme.target);
     showComparisonSide(details, 'Comparator', theme.comparator);
+}
+
+function roundedRateNote(target, comparator) {
+    if (target.percent !== comparator.percent) {
+        return '';
+    }
+    const targetProduct = BigInt(target.matched) * BigInt(comparator.eligible);
+    const comparatorProduct = BigInt(comparator.matched) * BigInt(target.eligible);
+    if (targetProduct === comparatorProduct) {
+        return '';
+    }
+    const higher = targetProduct > comparatorProduct ? 'Target' : 'Comparator';
+    return ` · ${higher} has the higher exact rate`;
 }
 
 function showComparisonSide(parent, label, side) {
