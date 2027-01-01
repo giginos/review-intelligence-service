@@ -38,15 +38,21 @@ public class EvidenceRevocation {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public boolean revokeSnapshot(long id) {
-        return snapshots.findById(id).map(snapshot -> {
-            if (snapshot.reviews().isEmpty()) {
-                aggregates.deleteById(id, EmptySnapshot.class);
-            } else {
-                reviews.deleteAllById(snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId)
-                        .sorted().toList());
-            }
+        return snapshots.findById(id).filter(SnapshotCatalog::inSyntheticScope)
+                .map(this::revoke).orElse(false);
+    }
+
+    private boolean revoke(DatasetSnapshot snapshot) {
+        if (!snapshot.reviews().isEmpty()) {
+            reviews.deleteAllById(snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId)
+                    .sorted().toList());
             return true;
-        }).orElse(false);
+        }
+        if (!aggregates.existsById(snapshot.id(), EmptySnapshot.class)) {
+            return false;
+        }
+        aggregates.deleteById(snapshot.id(), EmptySnapshot.class);
+        return true;
     }
 
     @Table(name = "empty_synthetic_snapshot", schema = "ari")

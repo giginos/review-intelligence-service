@@ -9,9 +9,13 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.jdbc.core.JdbcAggregateOperations;
+import org.springframework.data.relational.core.mapping.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import de.aikanet.reviews.importing.ApplicationDatabase;
 import de.aikanet.reviews.testing.PackagedCli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,6 +57,7 @@ class ArtifactLifecycleIT {
         String sharedResult = analyze(temp, "analyze", shared);
         String survivorResult = analyze(temp, "analyze", survivor);
         assertRevocationPrivileges();
+        verifyOutsideScopeUnavailable(temp);
 
         verifyRollback(temp, combined, combinedResult);
         revokeDuringReplay(temp);
@@ -61,7 +66,10 @@ class ArtifactLifecycleIT {
         assertUnavailable(temp, shared, sharedResult);
         assertEquals(survivorResult, analyze(temp, "analyze", survivor));
         assertEquals(0, run(temp, "result", survivorResult).exitCode());
-        var replay = importBatch(temp, SHARED);
+        Path replayInput = writeBatch(temp, SHARED);
+        var replay = PackagedCli.run(temp, Map.of("ARI_DATABASE_URL", DATABASE,
+                "ARI_APP_PASSWORD", required("ARI_TEST_APP_PASS"),
+                "JDK_JAVA_OPTIONS", "-Dregex.timeout.ms=invalid"), "import", replayInput.toString());
         assertEquals(0, replay.exitCode(), replay.log());
         assertTrue(replay.log().contains("raw=1 eligible=0"), replay.log());
         assertTrue(replay.log().contains("REVOKED_ID=1"), replay.log());
@@ -77,6 +85,23 @@ class ArtifactLifecycleIT {
         var staleBundle = importBatch(temp, SURVIVOR + "," + EXTRA);
         assertEquals(0, staleBundle.exitCode(), staleBundle.log());
         assertTrue(staleBundle.log().contains("REVOKED_ID=2"), staleBundle.log());
+    }
+
+    private static void verifyOutsideScopeUnavailable(Path temp) throws Exception {
+        try (var context = ApplicationDatabase.open(DATABASE, required("ARI_TEST_APP_PASS"))) {
+            var aggregates = context.getBean(JdbcAggregateOperations.class);
+            Long id = aggregates.insert(new SnapshotFixture(null, "fixture-outside-scope", 2,
+                    "unmapped-fixture", "merchant", "en", 0, 0)).id();
+            var result = run(temp, "revoke", "snapshot", id.toString());
+            assertEquals(2, result.exitCode(), result.log());
+            assertTrue(result.log().contains("Synthetic evidence unavailable."), result.log());
+            assertTrue(aggregates.existsById(id, SnapshotFixture.class));
+        }
+    }
+
+    @Table(name = "dataset_snapshot", schema = "ari")
+    record SnapshotFixture(@Id Long id, String snapshotKey, int profileVersion, String companyId,
+                           String reviewType, String language, int rawCount, int eligibleCount) {
     }
 
     private static void assertRevocationPrivileges() {
@@ -165,9 +190,12 @@ class ArtifactLifecycleIT {
     }
 
     private static PackagedCli.Result importBatch(Path temp, String reviews) throws Exception {
-        Path input = Files.writeString(temp.resolve("artifact-fixture.json"),
+        return run(temp, "import", writeBatch(temp, reviews).toString());
+    }
+
+    private static Path writeBatch(Path temp, String reviews) throws Exception {
+        return Files.writeString(temp.resolve("artifact-fixture.json"),
                 "{\"schemaVersion\":1,\"reviews\":[" + reviews + "]}");
-        return run(temp, "import", input.toString());
     }
 
     private static String id(String kind, PackagedCli.Result result) {
