@@ -49,7 +49,7 @@ public final class ExtractionCommand {
         try (var context = ApplicationDatabase.open(url, credential)) {
             selection = context.getBean(PrecheckService.class).selectForExtraction(input);
         }
-        return selection.map(new Extractor(new DeterministicAdapter())::extract);
+        return selection.map(new Extractor()::extract);
     }
 
     private static int writeResult(Extractor.Result result, long snapshotId, Logger logger) {
@@ -58,9 +58,10 @@ public final class ExtractionCommand {
                     .formatted(result.runId(), snapshotId, result.shortfall()));
             return 3;
         }
+        var versions = Extractor.versions();
         logger.info("Run %d: snapshot=%d status=EXTRACTED eligible=%d needs=%d adapter=%s schema=%d processing=%d"
                 .formatted(result.runId(), snapshotId, result.eligibleCount(), result.needs().size(),
-                        DeterministicAdapter.VERSION, NeedResponse.SCHEMA_VERSION, Extractor.PROCESSING_VERSION));
+                        versions.adapter(), versions.schema(), versions.processing()));
         result.needs().forEach(need -> logger.info("need review=%d theme=%s".formatted(need.reviewId(), need.theme())));
         return 0;
     }
