@@ -44,12 +44,16 @@ public class SnapshotCatalog {
     }
 
     private static void requireSyntheticScope(DatasetSnapshot snapshot) {
-        if (!supportedProfile(snapshot.profileVersion())
-                || !ReviewNormalization.COMPANY.equals(snapshot.companyId())
-                || !ReviewNormalization.TYPE.equals(snapshot.reviewType())
-                || !ReviewNormalization.LANGUAGE.equals(snapshot.language())) {
+        if (!inSyntheticScope(snapshot)) {
             throw new IllegalStateException("Unsupported snapshot profile.");
         }
+    }
+
+    static boolean inSyntheticScope(DatasetSnapshot snapshot) {
+        return supportedProfile(snapshot.profileVersion())
+                && ReviewNormalization.COMPANY.equals(snapshot.companyId())
+                && ReviewNormalization.TYPE.equals(snapshot.reviewType())
+                && ReviewNormalization.LANGUAGE.equals(snapshot.language());
     }
 
     private static boolean supportedProfile(int version) {

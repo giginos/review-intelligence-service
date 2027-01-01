@@ -5,6 +5,8 @@ import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 
+import org.springframework.dao.DuplicateKeyException;
+
 import de.aikanet.reviews.importing.ApplicationDatabase;
 import de.aikanet.reviews.precheck.CheckInput;
 
@@ -20,7 +22,8 @@ public final class AnalysisCommand {
     static int run(String[] args, UnaryOperator<String> environment, Logger logger, Operation operation) {
         Request request;
         try {
-            request = "result".equals(args[0]) ? new Reopen(positiveId(args[1])) : new Analyze(CheckInput.parse(args));
+            request = "result".equals(args[0]) ? new Reopen(positiveId(args[1]))
+                    : new Analyze(CheckInput.parse(args), "analyze-fresh".equals(args[0]));
         } catch (IllegalArgumentException | DateTimeException _) {
             logger.warning("Use analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM] or result RESULT_ID.");
             return 2;
@@ -51,9 +54,18 @@ public final class AnalysisCommand {
     private static Optional<StoredAnalysis> execute(Request request, String url, String credential) {
         try (var context = ApplicationDatabase.open(url, credential)) {
             return switch (request) {
-                case Analyze(var input) -> context.getBean(StandaloneAnalysis.class).analyze(input);
+                case Analyze(var input, var fresh) -> analyze(context.getBean(StandaloneAnalysis.class), input, fresh);
                 case Reopen(var id) -> context.getBean(AnalysisResults.class).findById(id);
             };
+        }
+    }
+
+    private static Optional<StoredAnalysis> analyze(StandaloneAnalysis service, CheckInput input, boolean fresh) {
+        try {
+            return service.analyze(input, fresh);
+        } catch (DuplicateKeyException _) {
+            // A concurrent compatible run may have committed the reusable result.
+            return service.analyze(input, fresh);
         }
     }
 
@@ -75,7 +87,7 @@ public final class AnalysisCommand {
     sealed interface Request permits Analyze, Reopen {
     }
 
-    record Analyze(CheckInput input) implements Request {
+    record Analyze(CheckInput input, boolean fresh) implements Request {
     }
 
     record Reopen(long id) implements Request {

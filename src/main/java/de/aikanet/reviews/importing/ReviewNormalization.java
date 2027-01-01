@@ -52,22 +52,30 @@ final class ReviewNormalization {
         }
     }
 
-    Candidate normalize(SyntheticJson.InputReview input) {
+    static IdentifiedReview identify(SyntheticJson.InputReview input) {
         String source = key(input.sourceId());
         String id = key(input.sourceReviewId());
         if (source == null || id == null) {
-            return new Candidate(null, Outcome.INVALID_SOURCE_KEY);
+            return new IdentifiedReview(input, null, Outcome.INVALID_SOURCE_KEY);
         }
         if (!SOURCE.equals(source)) {
-            return new Candidate(null, Outcome.OUT_OF_SCOPE);
+            return new IdentifiedReview(input, null, Outcome.OUT_OF_SCOPE);
         }
+        return new IdentifiedReview(input, id, null);
+    }
+
+    Candidate normalize(IdentifiedReview identified) {
+        if (identified.rejection() != null) {
+            return new Candidate(null, identified.rejection());
+        }
+        var input = identified.input();
         String text = minimize(input.text());
-        var review = new StoredReview(null, source, id, COMPANY, TYPE, language(input.language()),
+        var review = new StoredReview(null, SOURCE, identified.sourceReviewId(), COMPANY, TYPE, language(input.language()),
                 date(input.publishedOn()), text, input.rating(), url(input.sourceUrl()));
         return new Candidate(review, quality(review));
     }
 
-    private static String key(String input) {
+    static String key(String input) {
         if (input == null || CONTROL.matcher(input).find()) {
             return null;
         }
@@ -167,11 +175,14 @@ final class ReviewNormalization {
     record Candidate(StoredReview review, Outcome outcome) {
     }
 
+    record IdentifiedReview(SyntheticJson.InputReview input, String sourceReviewId, Outcome rejection) {
+    }
+
     static final class ContactRedactionFailure extends RuntimeException {
     }
 
     enum Outcome {
-        INVALID_SOURCE_KEY, OUT_OF_SCOPE, CONFLICTING_ID, DUPLICATE_ID,
+        INVALID_SOURCE_KEY, OUT_OF_SCOPE, REVOKED_ID, CONFLICTING_ID, DUPLICATE_ID,
         STAR_ONLY, EMPTY_TEXT, UNUSABLE_TEXT, INVALID_DATE, INVALID_LANGUAGE, ELIGIBLE
     }
 }

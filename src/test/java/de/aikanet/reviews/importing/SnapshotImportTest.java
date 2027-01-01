@@ -94,7 +94,11 @@ class SnapshotImportTest {
             }
             default -> throw new AssertionError(method + Arrays.toString(args));
         });
-        return new SnapshotImport(reviewRepo, snapshotRepo, new ReviewNormalization());
+        RevokedReviews revoked = stub(RevokedReviews.class, (method, _) -> switch (method) {
+            case "findAllById" -> List.of();
+            default -> throw new AssertionError(method);
+        });
+        return new SnapshotImport(reviewRepo, snapshotRepo, new ReviewNormalization(), revoked);
     }
 
     private static ImportOutcome outcome(String reason, int count) {

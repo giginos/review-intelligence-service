@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import de.aikanet.reviews.importing.ReviewNormalization.Candidate;
+import de.aikanet.reviews.importing.ReviewNormalization.IdentifiedReview;
 import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
 
 @Service
@@ -27,14 +29,17 @@ class SnapshotImport {
     private final ReviewRepository reviews;
     private final SnapshotRepository snapshots;
     private final ReviewNormalization normalization;
+    private final RevokedReviews revoked;
 
-    SnapshotImport(ReviewRepository reviews, SnapshotRepository snapshots, ReviewNormalization normalization) {
+    SnapshotImport(ReviewRepository reviews, SnapshotRepository snapshots, ReviewNormalization normalization,
+                   RevokedReviews revoked) {
         this.reviews = reviews;
         this.snapshots = snapshots;
         this.normalization = normalization;
+        this.revoked = revoked;
     }
 
-    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    @Transactional(isolation = Isolation.SERIALIZABLE)
     public DatasetSnapshot importReviews(List<SyntheticJson.InputReview> input) {
         var outcomes = new EnumMap<Outcome, Integer>(Outcome.class);
         var groups = group(input, outcomes);
@@ -56,9 +61,19 @@ class SnapshotImport {
                 ReviewNormalization.LANGUAGE, input.size(), retained.size(), excluded, retained)));
     }
 
+    private Set<String> revokedKeys(List<IdentifiedReview> reviews) {
+        var revokedKeys = new HashSet<String>();
+        var keys = reviews.stream().map(IdentifiedReview::sourceReviewId).filter(Objects::nonNull)
+                .distinct().map(RevokedReviews.Key::digest).toList();
+        revoked.findAllById(keys).forEach(key -> revokedKeys.add(key.id()));
+        return revokedKeys;
+    }
+
     private Map<String, List<Candidate>> group(List<SyntheticJson.InputReview> input,
                                                Map<Outcome, Integer> outcomes) {
-        return input.stream().map(normalization::normalize)
+        var identified = input.stream().map(ReviewNormalization::identify).toList();
+        var revokedKeys = revokedKeys(identified);
+        return identified.stream().map(review -> candidate(review, revokedKeys))
                 .filter(candidate -> {
                     if (candidate.review() != null) {
                         return true;
@@ -68,6 +83,13 @@ class SnapshotImport {
                 })
                 .collect(Collectors.groupingBy(candidate -> candidate.review().sourceReviewId(),
                         TreeMap::new, Collectors.toList()));
+    }
+
+    private Candidate candidate(IdentifiedReview review, Set<String> revokedKeys) {
+        if (review.sourceReviewId() != null && revokedKeys.contains(RevokedReviews.Key.digest(review.sourceReviewId()))) {
+            return new Candidate(null, Outcome.REVOKED_ID);
+        }
+        return normalization.normalize(review);
     }
 
     private Long retain(List<Candidate> group, StoredReview existing, Map<Outcome, Integer> outcomes) {

@@ -77,10 +77,22 @@ Apply the current schema with `make run ARGS=migrate`, then use the application 
 
 ```sh
 sh ops/compose.sh run analyze 42 2026-12-30
+sh ops/compose.sh run analyze-fresh 42 2026-12-30
 sh ops/compose.sh run result 17
 ```
 
-In the second command, use the result ID returned by analysis. The report lists coverage, evidence IDs, hypotheses, KPIs, validation actions and limitations. Reopening reads PostgreSQL without rerunning the analysis. `analyze` returns 0 for completed or empty results, 3 for blocked eligibility, 2 for invalid input or an unknown snapshot, and 1 for an adapter or database failure. `result` returns 0 for any stored outcome, including blocked or failed runs, and 2 for invalid input or an unknown result ID. [FC-007](specs/functional-constraints/README.md#fc-007-stored-results-and-artifact-reuse)
+Use the result ID returned by analysis with `result`. The report lists coverage, evidence IDs, hypotheses, KPIs, validation actions and limitations. Reopening reads PostgreSQL without rerunning analysis. Equivalent `analyze` calls reuse a compatible completed result. Use `analyze-fresh` for a deliberate recomputation. Both analysis commands return 0 for completed or empty results, 3 for blocked eligibility, 2 for invalid input or an unavailable snapshot, and 1 for an adapter or database failure. `result` returns 0 for any available stored outcome, including blocked or failed runs, and 2 for invalid input or an unavailable result ID. [FC-007](specs/functional-constraints/README.md#fc-007-stored-results-and-artifact-reuse)
+
+## Revoke synthetic evidence
+
+Use the application database configuration from import. Use the source review ID from the synthetic input file for individual revocation. Snapshot revocation removes every member review even when another snapshot shares it. Review revocation removes only the chosen review.
+
+```sh
+sh ops/compose.sh run revoke review synthetic-record-12
+sh ops/compose.sh run revoke snapshot 42
+```
+
+Affected snapshots, pre-checks and results become unavailable. Stale input using a revoked synthetic identity reports `REVOKED_ID`. Revocation returns 0 on success, 2 for invalid input or missing evidence, 75 for a retryable database conflict, and 1 for an operational failure. [FC-009](specs/functional-constraints/README.md#fc-009-evidence-updates-and-invalidation)
 
 ## Integration tests in Docker
 
