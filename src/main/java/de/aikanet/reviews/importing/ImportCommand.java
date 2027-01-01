@@ -45,13 +45,21 @@ public final class ImportCommand {
                             outcome.reason(), outcome.recordCount())));
             return 0;
         } catch (RuntimeException failure) {
-            if (retryable(failure)) {
-                logger.warning("Import conflicted with another transaction. Retry the same file.");
-                return 75;
-            }
-            logger.warning("Import failed. Check application database access and migration history.");
+            return reportFailure(failure, logger);
+        }
+    }
+
+    private static int reportFailure(RuntimeException failure, Logger logger) {
+        if (failure instanceof ReviewNormalization.ContactRedactionFailure) {
+            logger.warning("Import failed during contact redaction. Check the redaction configuration.");
             return 1;
         }
+        if (retryable(failure)) {
+            logger.warning("Import conflicted with another transaction. Retry the same file.");
+            return 75;
+        }
+        logger.warning("Import failed. Check application database access and migration history.");
+        return 1;
     }
 
     private static List<SyntheticJson.InputReview> readBatch(String file) throws IOException {

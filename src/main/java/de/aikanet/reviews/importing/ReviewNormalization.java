@@ -9,6 +9,7 @@ import java.util.Properties;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
+import org.springframework.util.function.SingletonSupplier;
 
 import ai.philterd.phileas.PhileasConfiguration;
 import ai.philterd.phileas.policy.Policy;
@@ -30,18 +31,19 @@ final class ReviewNormalization {
     private static final Pattern TEXT_CONTROL = Pattern.compile("[\\p{Cc}\\p{Cs}&&[^\\n\\t]]");
     private static final String CONTACT_POLICY = """
             REDACT EMAIL_ADDRESS WITH REDACT (format = '[•••]');
-            REDACT PHONE_NUMBER WITH REDACT (format = '[•••]') OPTIONS (region = 'US', leniency = 'VALID');
+            REDACT PHONE_NUMBER WITH REDACT (format = '[•••]') OPTIONS (region = 'US', leniency = 'STRICT_GROUPING');
             """;
 
-    private final PreparedPolicy contactRedaction;
+    private final SingletonSupplier<PreparedPolicy> contactRedaction =
+            SingletonSupplier.of(ReviewNormalization::prepareContactRedaction);
 
-    ReviewNormalization() {
-        var filter = new PlainTextFilterService(new PhileasConfiguration(new Properties()),
-                new DefaultContextService(), new InMemoryVectorService(), null);
+    private static PreparedPolicy prepareContactRedaction() {
         try {
-            contactRedaction = filter.prepare(Policy.fromPhiSQL(CONTACT_POLICY));
+            var filter = new PlainTextFilterService(new PhileasConfiguration(new Properties()),
+                    new DefaultContextService(), new InMemoryVectorService(), null);
+            return filter.prepare(Policy.fromPhiSQL(CONTACT_POLICY));
         } catch (Exception _) {
-            throw new IllegalStateException("Review contact redaction is unavailable.");
+            throw new ContactRedactionFailure();
         }
     }
 
@@ -75,9 +77,9 @@ final class ReviewNormalization {
         String text = input.replace("\r\n", "\n").replace('\r', '\n');
         text = TEXT_CONTROL.matcher(text).replaceAll(" ");
         try {
-            return contactRedaction.filter("synthetic-import", text).getFilteredText().strip();
+            return contactRedaction.obtain().filter("synthetic-import", text).getFilteredText().strip();
         } catch (Exception _) {
-            throw new IllegalStateException("Review contact redaction failed.");
+            throw new ContactRedactionFailure();
         }
     }
 
@@ -145,6 +147,9 @@ final class ReviewNormalization {
     }
 
     record Candidate(StoredReview review, Outcome outcome) {
+    }
+
+    static final class ContactRedactionFailure extends RuntimeException {
     }
 
     enum Outcome {

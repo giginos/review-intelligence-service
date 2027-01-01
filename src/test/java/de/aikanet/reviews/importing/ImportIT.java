@@ -2,6 +2,7 @@ package de.aikanet.reviews.importing;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -35,14 +36,13 @@ class ImportIT {
         assertEquals(0, migration.exitCode(), migration.log());
 
         String synthetic = review("shared-id", "Helpful detail. Contact reader@example.invalid. "
-                + "Call +1 202 555 0142 ext 123. Delivery date 2026-12-01.");
+                + "Call +1 202 555 0142 ext 123. Delivered 2026-02-02  55 boxes intact.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
         assertEquals(0, first.exitCode(), first.log());
         assertTrue(first.log().contains("raw=2 eligible=1"));
         assertTrue(first.log().contains("DUPLICATE_ID=1"));
-        assertFalse(first.log().contains("reader@example.invalid"));
-        assertFalse(first.log().contains("202 555 0142"));
+        assertNoContactDiagnostics(first);
 
         var repeated = PackagedCli.run(temp, input, appEnvironment, "import", "-");
         assertEquals(0, repeated.exitCode(), repeated.log());
@@ -56,10 +56,13 @@ class ImportIT {
             var snapshots = context.getBean(SnapshotRepository.class);
             var retained = reviews.findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("shared-id"));
             assertEquals(1, retained.size());
-            assertEquals("Helpful detail. Contact [•••]. Call [•••]. Delivery date 2026-12-01.",
+            assertEquals("Helpful detail. Contact [•••]. Call [•••]. Delivered 2026-02-02  55 boxes intact.",
                     retained.getFirst().reviewText());
             long reviewCount = reviews.count();
             long snapshotCount = snapshots.count();
+            verifyRedactionFailure(temp, appEnvironment, input);
+            assertEquals(snapshotCount, snapshots.count());
+            assertEquals(reviewCount, reviews.count());
 
             Path malformed = Files.writeString(temp.resolve("broken.json"), "{not-json");
             assertEquals(2, run(temp, appEnvironment, malformed).exitCode());
@@ -97,6 +100,22 @@ class ImportIT {
                     .findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("concurrent-id"));
             assertEquals(1, concurrent.size());
         }
+    }
+
+    private static void verifyRedactionFailure(Path temp, Map<String, String> environment, Path input)
+            throws Exception {
+        var invalid = new HashMap<>(environment);
+        invalid.compute("JDK_JAVA_OPTIONS", (_, options) -> options + " -Dregex.timeout.ms=invalid");
+        var failed = run(temp, invalid, input);
+        assertEquals(1, failed.exitCode(), failed.log());
+        assertTrue(failed.log().contains("Import failed during contact redaction."));
+        assertNoContactDiagnostics(failed);
+    }
+
+    private static void assertNoContactDiagnostics(PackagedCli.Result result) {
+        String diagnostics = result.log() + result.output();
+        assertFalse(diagnostics.contains("reader@example.invalid"));
+        assertFalse(diagnostics.contains("202 555 0142"));
     }
 
     private static void verifyConcurrentImport(Path temp, Map<String, String> environment) throws Exception {

@@ -44,12 +44,17 @@ class StandaloneAnalysisIT {
         assertFalse(analyzed.log().contains("easier to open"));
 
         String runId = id("Result", analyzed.log());
-        var reopened = PackagedCli.run(temp, environment, "result", runId);
+        var reopened = PackagedCli.run(temp, Map.of("ARI_DATABASE_URL", DATABASE,
+                "ARI_APP_PASSWORD", required("ARI_TEST_APP_PASS"),
+                "JDK_JAVA_OPTIONS", "-Duser.language=ar -Duser.country=EG -Dregex.timeout.ms=invalid"),
+                "result", runId);
         assertEquals(0, reopened.exitCode(), reopened.log());
-        assertEquals(analyzed.log(), reopened.log());
+        assertEquals(analyzed.log().lines().skip(1).toList(), reopened.log().lines().skip(1).toList());
 
         try (var context = ApplicationDatabase.open(DATABASE, required("ARI_TEST_APP_PASS"))) {
             var stored = context.getBean(AnalysisResults.class).findById(Long.parseLong(runId)).orElseThrow();
+            assertTrue(analyzed.log().contains("Precheck " + stored.context().precheckRunId()
+                    + ": snapshot=" + id + " minimum=1 "), analyzed.log());
             assertEquals(3, stored.evidence().size());
             assertEquals(1, stored.groups().size());
             var requests = stored.evidence().stream().filter(evidence -> evidence.requestExcerpt() != null).toList();

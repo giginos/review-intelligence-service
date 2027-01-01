@@ -16,12 +16,12 @@ class ReviewNormalizationTest {
     void redactsContactDetailsAndPreservesFeedback() {
         var normalized = normalization.normalize(new InputReview(" synthetic-store ", " record-1 ", "2026-12-01",
                 " EN ", "Package arrived damaged. Contact reader+reviews@example.invalid and (202) 555-0142.\r\n"
-                        + "International callback +1 202 555 0119 ext 123. Delivery date 2026-02-02. Weight 123kg.",
+                        + "International callback +44 20 7946 0958 or +1 202 555 0119 ext 123. Order (012) 555-0142.",
                 4, "https://source.invalid/review"));
         assertEquals(Outcome.ELIGIBLE, normalized.outcome());
         assertEquals("record-1", normalized.review().sourceReviewId());
         assertEquals("Package arrived damaged. Contact [•••] and [•••].\n"
-                + "International callback [•••]. Delivery date 2026-02-02. Weight 123kg.",
+                + "International callback [•••] or [•••]. Order (012) 555-0142.",
                 normalized.review().reviewText());
     }
 
