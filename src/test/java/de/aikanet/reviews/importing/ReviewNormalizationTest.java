@@ -1,5 +1,7 @@
 package de.aikanet.reviews.importing;
 
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
 
 import de.aikanet.reviews.importing.ReviewNormalization.Outcome;
@@ -58,11 +60,31 @@ class ReviewNormalizationTest {
                     "Call " + telephone + ".2026-01-23.", null, null));
             assertEquals("Call [•••].2026-01-23.", review.review().reviewText(), telephone);
         }
-        for (String prefix : new String[]{"Order 1030.", "Order REF030.", "Plus sign +. ", "Plus sign + "}) {
+        for (String prefix : new String[]{
+                "Order 1030.", "Order REF030.", "Order REF(030).", "Order (30). ", "Plus sign +. ", "Plus sign + "
+        }) {
             String text = prefix + "2026-01-23.";
             var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", text, null, null));
             assertEquals(text, review.review().reviewText(), prefix);
         }
+    }
+
+    @Test
+    void redactsOnlyTheSupportedDateShapedContactSpan() {
+        var cases = Map.of(
+                "Call 2 +123 (12345) 2026-01-23ext123.", "Call 2 [•••].",
+                "Call (030) / 2026-01-23.", "Call [•••].",
+                "Call (030)-2026-01-23.", "Call [•••].",
+                "Call +49 36410/2026-01-23.", "Call [•••].",
+                "Call 555-0100 030/2026-01-23.", "Call [•••] [•••].",
+                "Call +49 36410 2026-01-23.", "Call [•••] 2026-01-23.",
+                "Call +49 36410\u00a02026-01-23.", "Call [•••]\u00a02026-01-23.",
+                "Call +49 36410\u202f2026-01-23.", "Call [•••]\u202f2026-01-23.",
+                "Call 030/2026-01-23#2026-01-24.", "Call [•••]#2026-01-24.");
+        cases.forEach((text, expected) -> {
+            var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", text, null, null));
+            assertEquals(expected, review.review().reviewText(), text);
+        });
     }
 
     @Test
@@ -72,6 +94,18 @@ class ReviewNormalizationTest {
                     "Delivered 2026-01-21. " + telephone + ".", null, null));
             assertEquals("Delivered 2026-01-21. [•••].", review.review().reviewText(), telephone);
         }
+    }
+
+    @Test
+    void redactsExtensionsBeforeOrdinaryHyphenPunctuation() {
+        var cases = Map.of(
+                "Call (555) 010-2048ext123-Next.", "Call [•••]-Next.",
+                "Call (030)/2026-01-23ext123-Next.", "Call [•••]-Next.",
+                "Call 030/2026-01-23#123--Next.", "Call [•••]--Next.");
+        cases.forEach((text, expected) -> {
+            var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", text, null, null));
+            assertEquals(expected, review.review().reviewText(), text);
+        });
     }
 
     @Test

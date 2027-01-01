@@ -27,7 +27,8 @@ class ImportIT {
         String migrator = required("ARI_TEST_MIGRATOR_PASS");
         String app = required("ARI_TEST_APP_PASS");
         var appEnvironment = Map.of("ARI_DATABASE_URL", DATABASE, "ARI_APP_PASSWORD", app,
-                "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner");
+                "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner",
+                "JDK_JAVA_OPTIONS", "-Duser.language=ar -Duser.country=EG");
 
         var migration = PackagedCli.run(temp,
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");

@@ -19,8 +19,6 @@ First-slice safety limits are 10 MiB per file, 5,000 records and 16,384 Unicode 
 
 The synthetic profile removes control characters from text (except normalized line breaks and tabs) and redacts recognizable email addresses and telephone numbers. Source URLs must point to a reserved `.invalid` host. Reject identifiers containing control characters or unpaired UTF-16 surrogate values. This profile is approved for synthetic data.
 
-Preserve standalone ISO dates in review text, including dates following a complete telephone number. For date-shaped subscriber numbers, the synthetic fixtures support a directly attached `+`, or a `+` country code of one to three digits with an optional single area group of one to five plain digits or two to five parenthesized digits. A parenthesized area code can also appear by itself. A bare domestic area code of three to five digits starting with zero must be joined directly to the subscriber number by a slash or dot, or follow an explicit contact label such as `Call` or `Tel`. The fixture profile remains subject to PRIV-001 before use with real data.
-
 ## Identity, repeat imports and outcomes
 
 - Count each input array element in the raw import count. Every element contributes exactly one primary outcome. For overlapping exclusions, use this precedence: missing or invalid source key, unmapped source or out-of-scope mapping, conflicting identity, duplicate identity, star-only, empty text, unusable text, invalid or missing date, invalid or mismatched language. A valid retained record is counted as eligible.

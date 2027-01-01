@@ -21,6 +21,7 @@ license: MIT
 - Compare the control with the actual consumer. Check how the pinned runtime interprets equivalent inputs after decoding, escaping, parsing, or configuration precedence. For a credential scanner, cover the relevant toolchain’s private paths, alternate filenames, and valid representations. Use synthetic values and verify diagnostics omit their contents.
 - For process or resource ownership, test cancellation during acquisition, after acquisition, after the leader exits, and during final resource removal. Inject the failure at the handoff so a test that starts after the handle is available cannot miss the startup window.
 - Check normal success, a realistic rejection and any adjacent caller that shares the behavior. When a defect is reproduced, name the failed invariant and use the same test to check sibling formats and entry points before choosing the fix.
+- Treat review suggestions as hypotheses. Reproduce the reported behavior and challenge the proposed fix with an adjacent case that must still work. Keep the spec-backed behavior when a suggestion conflicts with it, and reply with the evidence. Capture recurring misses as a reusable review check or regression.
 - When adjacent formats must be treated differently, test both sides through to the stored or displayed result. For example, vary supported phone prefixes and separators and verify that standalone dates survive. When one command prints input for another, pass that value directly between packaged commands under a nondefault locale.
 
 ## Gate publication on evidence

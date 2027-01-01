@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.IllformedLocaleException;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class ReviewNormalization {
@@ -28,21 +29,28 @@ final class ReviewNormalization {
     private static final Pattern EMAIL = Pattern.compile(
             "(?iu)(?<!" + EMAIL_ATOM + ")(?:\"(?:\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){1,62}\"|"
             + EMAIL_ATOM + "{1,64})@(?:" + IP_DOMAIN + "|" + DNS_DOMAIN + ")");
-    private static final Pattern TEXT_DATE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
+    private static final String EXTENSION = "\\h{0,3}(?i:ext\\.?|x|#)\\h{0,3}"
+            + "(?!" + DATE.pattern() + "(?![\\p{L}\\p{N}-]))\\d{1,12}(?![\\p{L}\\p{N}])";
+    private static final Pattern TEXT_DATE = Pattern.compile("(?<![\\p{L}\\p{N}])" + DATE.pattern()
+            + "(?:(?![\\p{L}\\p{N}-])|(?=" + EXTENSION + "))");
+    private static final String TOKEN_START = "(?<![\\p{L}\\p{N}])";
     private static final String PARENTHESIZED_AREA = "\\(\\d{2,5}\\)";
     private static final String DOMESTIC_AREA = "0\\d{2,4}";
-    private static final Pattern PHONE_PREFIX = Pattern.compile(
-            "(?:\\+|(?:\\+\\d{1,3}(?:[\\h./-]{1,3}(?:\\d{1,5}|" + PARENTHESIZED_AREA + "))?|"
-            + PARENTHESIZED_AREA + ")[\\h./-]{0,3}|"
-            + "(?<![\\p{L}\\p{N}])" + DOMESTIC_AREA + "[./]|"
-            + "(?i:\\b(?:call|contact|phone|tel(?:ephone)?)\\b)[\\h:.]{0,4}"
-            + DOMESTIC_AREA + "[\\h./-]{0,3})$");
+    private static final String SUBSCRIBER_JOIN = "(?:[\\h/-]{0,3}|\\h{0,2}\\.)";
+    private static final Pattern HORIZONTAL_JOIN = Pattern.compile("\\h*");
+    private static final Pattern PHONE_PREFIX = Pattern.compile(TOKEN_START
+            + "(?:(?<international>\\+(?:\\d{1,3}(?:[\\h./-]{1,3}(?:\\d{1,5}|" + PARENTHESIZED_AREA
+            + "))?(?<join>" + SUBSCRIBER_JOIN + "))?)|"
+            + PARENTHESIZED_AREA + SUBSCRIBER_JOIN + "|"
+            + "(?<domestic>" + DOMESTIC_AREA + "[./])|"
+            + "(?<label>(?i:call|contact|phone|tel(?:ephone)?)\\b[\\h:.]{0,4})"
+            + DOMESTIC_AREA + SUBSCRIBER_JOIN + ")$");
     private static final int PHONE_PREFIX_LOOKBACK = 24;
+    private static final Pattern PHONE_EXTENSION = Pattern.compile(EXTENSION);
     private static final Pattern PHONE = Pattern.compile(
-            "(?<![\\p{L}\\p{N}])(?:" + PARENTHESIZED_AREA + "[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
+            TOKEN_START + "(?:" + PARENTHESIZED_AREA + "[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
             + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
-            + "(?:\\h{0,3}(?i:ext\\.?|x|#)\\h{0,3}\\d{1,12})?(?![\\p{L}\\p{N}])");
+            + "(?:" + EXTENSION + ")?(?![\\p{L}\\p{N}])");
     private static final Pattern COMPLETE_PHONE_BEFORE_DATE = Pattern.compile(PHONE.pattern() + "[\\h./-]{0,3}$");
     private static final int COMPLETE_PHONE_LOOKBACK = 96;
 
@@ -87,22 +95,50 @@ final class ReviewNormalization {
         var redacted = new StringBuilder(text.length());
         int start = 0;
         while (dates.find()) {
-            if (date(dates.group()) == null || followsPhonePrefix(text, start, dates.start())) {
+            if (dates.start() < start || date(dates.group()) == null) {
                 continue;
             }
-            redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]"));
-            redacted.append(dates.group());
-            start = dates.end();
+            int phoneStart = phonePrefixStart(text, start, dates.start());
+            if (phoneStart >= 0) {
+                redacted.append(PHONE.matcher(text.substring(start, phoneStart)).replaceAll("[•••]")).append("[•••]");
+                start = phoneEnd(text, dates.end());
+            } else {
+                redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]")).append(dates.group());
+                start = dates.end();
+            }
         }
         return redacted.append(PHONE.matcher(text.substring(start)).replaceAll("[•••]")).toString();
     }
 
-    private static boolean followsPhonePrefix(String text, int spanStart, int dateStart) {
-        return PHONE_PREFIX.matcher(text).region(Math.max(spanStart, dateStart - PHONE_PREFIX_LOOKBACK), dateStart)
-                .useTransparentBounds(true).find()
-                && !COMPLETE_PHONE_BEFORE_DATE.matcher(text)
-                        .region(Math.max(spanStart, dateStart - COMPLETE_PHONE_LOOKBACK), dateStart)
-                        .useTransparentBounds(true).find();
+    private static int phonePrefixStart(String text, int spanStart, int dateStart) {
+        var prefix = PHONE_PREFIX.matcher(text).region(Math.max(spanStart, dateStart - PHONE_PREFIX_LOOKBACK), dateStart)
+                .useTransparentBounds(true);
+        if (!prefix.find()) {
+            return -1;
+        }
+        String join = prefix.group("join");
+        if (join != null && HORIZONTAL_JOIN.matcher(join).matches() && completePhoneEndsAt(text, prefix.start(), dateStart)) {
+            return -1;
+        }
+        return contactStart(text, spanStart, dateStart, prefix);
+    }
+
+    private static int contactStart(String text, int spanStart, int dateStart, Matcher prefix) {
+        if (prefix.group("domestic") != null && completePhoneEndsAt(text, spanStart, dateStart)
+                && !completePhoneEndsAt(text, spanStart, prefix.start())) {
+            return -1;
+        }
+        return prefix.group("label") == null ? prefix.start() : prefix.end("label");
+    }
+
+    private static boolean completePhoneEndsAt(String text, int spanStart, int end) {
+        return COMPLETE_PHONE_BEFORE_DATE.matcher(text).region(Math.max(spanStart, end - COMPLETE_PHONE_LOOKBACK), end)
+                .useTransparentBounds(true).find();
+    }
+
+    private static int phoneEnd(String text, int subscriberEnd) {
+        var extension = PHONE_EXTENSION.matcher(text).region(subscriberEnd, text.length());
+        return extension.lookingAt() ? extension.end() : subscriberEnd;
     }
 
     private static LocalDate date(String input) {

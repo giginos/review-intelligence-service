@@ -16,8 +16,6 @@ The [P2 synthetic JSON import contract](import-json-v1.md) specifies the propose
 
 Persist dataset snapshots locally, record inputs and run configuration, and allow a new run to use an existing snapshot without fetching again. Use [FC-010](#fc-010-analysis-pre-check) to determine analysis eligibility.
 
-CLI identifiers and counts use ASCII decimal digits regardless of the JVM locale. An identifier printed by one command can be copied into a command that accepts that identifier.
-
 ## FC-004 Structured need extraction
 
 Extract structured needs from the eligible snapshot, validate the contract and evidence references, version processing inputs and surface failures.

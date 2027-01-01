@@ -6,9 +6,9 @@
 
 ## Repository workflow
 
-- Source code must always match the governing specs. A known mismatch blocks merge. Agree on any intended behavior change, update its owning spec, and verify the implementation and acceptance tests in the same PR or stack.
+- Source code must always match the governing specs. A known mismatch blocks merge. Fix defects against the existing requirement. If the requirement itself needs to change, obtain product approval, update its owning spec, and verify the implementation and acceptance tests in the same PR or stack.
 - Start with [the spec index](specs/README.md) and [the product brief](PRODUCT_BRIEF.md). Planning only until the user explicitly approves implementation.
-- Keep each behavioral requirement under one stable spec ID. Trace changes and acceptance tests to those IDs. Update and review the spec before behavior changes, then keep the spec, tests and implementation synchronized in the same PR stack. Escalate material conflicts before implementation.
+- Keep each behavioral requirement under one stable spec ID. Trace changes and acceptance tests to those IDs. Review the governing spec before changing behavior and keep specs, tests and implementation synchronized in the same PR stack. Escalate material conflicts before implementation.
 - Review the applicable spec clauses against the complete candidate. In the PR, link each affected acceptance criterion to an executable check or record the gap. After a review fix, retarget, rebase or conflict resolution, check the cumulative feature diff against the last verified tree and any intended upstream changes before relying on earlier evidence.
 - Keep PRs small, independently reviewable and limited to their agreed slice. Record decisions requiring rationale in ADRs and link them from the relevant spec. In the PR, record which acceptance criteria were verified and any remaining gaps.
 - Register dependent PRs as a native GitHub stack in bottom-to-top order. When adding a PR to an open stack, update its membership and verify the full order in the [repository Stacks view](https://github.com/giginos/review-intelligence-service/stacks).
