@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class AnalysisReport {
 
@@ -40,35 +41,53 @@ final class AnalysisReport {
                 ? "EMPTY" : result.state().name();
     }
 
-    private static Map<String, List<Long>> references(StoredAnalysis result) {
-        Map<String, List<Long>> references = result.evidence().stream().collect(Collectors.groupingBy(
-                StoredAnalysis.Evidence::theme, Collectors.mapping(StoredAnalysis.Evidence::reviewId, Collectors.toList())));
+    private static References references(StoredAnalysis result) {
+        var all = byTheme(result.evidence().stream());
         var themes = result.groups().stream().map(StoredAnalysis.Group::theme).collect(Collectors.toSet());
         long matched = result.evidence().stream().map(StoredAnalysis.Evidence::reviewId).distinct().count();
-        if (!themes.equals(references.keySet()) || matched != result.matchedCount()
+        if (!themes.equals(all.keySet()) || matched != result.matchedCount()
                 || (result.state() != StoredAnalysis.State.COMPLETED && !themes.isEmpty())) {
             throw new IllegalStateException("Inconsistent stored evidence.");
         }
-        return references;
+        var requests = byTheme(result.evidence().stream().filter(evidence -> evidence.requestExcerpt() != null));
+        requireCandidateReferences(result, requests);
+        return new References(all, requests);
     }
 
-    private static void writeGroups(StoredAnalysis result, Map<String, List<Long>> references, Logger logger) {
+    private static void requireCandidateReferences(StoredAnalysis result, Map<String, List<Long>> requests) {
+        var themes = result.groups().stream().filter(group -> group.candidate() != null)
+                .map(StoredAnalysis.Group::theme).collect(Collectors.toSet());
+        if (!themes.equals(requests.keySet())) {
+            throw new IllegalStateException("Inconsistent stored candidate evidence.");
+        }
+    }
+
+    private static Map<String, List<Long>> byTheme(Stream<StoredAnalysis.Evidence> evidence) {
+        return evidence.collect(Collectors.groupingBy(StoredAnalysis.Evidence::theme,
+                Collectors.mapping(StoredAnalysis.Evidence::reviewId, Collectors.toList())));
+    }
+
+    private static void writeGroups(StoredAnalysis result, References references, Logger logger) {
         result.groups().stream().sorted(Comparator.comparing(StoredAnalysis.Group::theme))
-                .forEach(group -> writeGroup(group, references.get(group.theme()).stream().sorted().toList(),
-                        result.context(), logger));
+                .forEach(group -> writeGroup(group, references, result.context(), logger));
     }
 
-    private static void writeGroup(StoredAnalysis.Group group, List<Long> ids, StoredAnalysis.Context context,
+    private static void writeGroup(StoredAnalysis.Group group, References references, StoredAnalysis.Context context,
                                    Logger logger) {
+        var ids = references.all().get(group.theme()).stream().sorted().toList();
         logger.info("theme=%s supporting=%d denominator=%d reviews=%s"
                 .formatted(group.theme(), ids.size(), context.eligibleCount(), ids));
         var candidate = group.candidate();
         if (candidate != null) {
             logger.info("Hypothesis: " + candidate.hypothesis());
-            logger.info("Rationale: A fixture phrase matched in %d of %d eligible reviews in this snapshot."
-                    .formatted(ids.size(), context.eligibleCount()));
+            var requests = references.requests().get(group.theme()).stream().sorted().toList();
+            logger.info("Rationale: Explicit fixture requests in reviews %s support the candidate in this snapshot."
+                    .formatted(requests));
             logger.info("KPI=%s | Validation action: %s | %s"
                     .formatted(candidate.kpi(), candidate.validationAction(), context.uncertainty()));
         }
+    }
+
+    private record References(Map<String, List<Long>> all, Map<String, List<Long>> requests) {
     }
 }

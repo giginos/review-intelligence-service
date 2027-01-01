@@ -47,6 +47,7 @@ CREATE TABLE ari.analysis_evidence (
     review_id bigint NOT NULL,
     theme text NOT NULL,
     excerpt text NOT NULL CHECK (char_length(excerpt) BETWEEN 1 AND 160),
+    request_excerpt text CHECK (char_length(request_excerpt) BETWEEN 1 AND 160),
     PRIMARY KEY (result_id, theme, review_id),
     FOREIGN KEY (result_id, theme) REFERENCES ari.analysis_group(result_id, theme) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY (result_id, snapshot_id) REFERENCES ari.analysis_result(id, snapshot_id),

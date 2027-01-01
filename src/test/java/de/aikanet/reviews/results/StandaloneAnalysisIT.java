@@ -23,22 +23,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StandaloneAnalysisIT {
 
     private static final String DATABASE = "jdbc:postgresql://postgres:5432/ari";
+    private static final String PACKAGING_REQUEST = "We need packaging that is easier to open.";
 
     @Test
     void persistsCoverageAndExactEvidenceForReopeningInAnotherProcess(@TempDir Path temp) throws Exception {
         migrate(temp);
         var environment = environment();
-        String id = snapshot(temp, environment, review("p5-open-1", "It should be easier to open.") + ","
-                + review("p5-open-2", "It should be easier to open.") + ","
+        String id = snapshot(temp, environment, review("p5-open-1", PACKAGING_REQUEST) + ","
+                + review("p5-open-2", "This packaging is easier to open.") + ","
+                + review("p5-open-3", PACKAGING_REQUEST) + ","
                 + review("p5-unmatched", "A review without a configured phrase."));
         var analyzed = PackagedCli.run(temp, environment, "analyze", id, "2026-12-30", "1");
         assertEquals(0, analyzed.exitCode(), analyzed.log());
-        assertTrue(analyzed.log().contains("status=COMPLETED eligible=3 analyzed=3 matched=2"));
-        assertTrue(analyzed.log().contains("theme=packaging-access supporting=2 denominator=3"));
+        assertTrue(analyzed.log().contains("status=COMPLETED eligible=4 analyzed=4 matched=3"), analyzed.log());
+        assertTrue(analyzed.log().contains("theme=packaging-access supporting=3 denominator=4"), analyzed.log());
         assertTrue(analyzed.log().contains("company=fictitious-target"));
         assertTrue(analyzed.log().contains("KPI=First-attempt opening success rate"));
         assertTrue(analyzed.log().contains("Unvalidated synthetic hypothesis."));
-        assertFalse(analyzed.log().contains("It should be easier to open."));
+        assertFalse(analyzed.log().contains(PACKAGING_REQUEST));
         assertFalse(analyzed.log().contains("easier to open"));
 
         String runId = id("Result", analyzed.log());
@@ -48,9 +50,13 @@ class StandaloneAnalysisIT {
 
         try (var context = ApplicationDatabase.open(DATABASE, required("ARI_TEST_APP_PASS"))) {
             var stored = context.getBean(AnalysisResults.class).findById(Long.parseLong(runId)).orElseThrow();
-            assertEquals(2, stored.evidence().size());
-            assertTrue(stored.evidence().stream().allMatch(item -> item.excerpt().equals("easier to open")));
+            assertEquals(3, stored.evidence().size());
             assertEquals(1, stored.groups().size());
+            var requests = stored.evidence().stream().filter(evidence -> evidence.requestExcerpt() != null).toList();
+            assertEquals(2, requests.size());
+            assertTrue(requests.stream().allMatch(evidence -> PACKAGING_REQUEST.equals(evidence.requestExcerpt())));
+            var requestIds = requests.stream().map(StoredAnalysis.Evidence::reviewId).sorted().toList();
+            assertTrue(analyzed.log().contains("Explicit fixture requests in reviews " + requestIds), analyzed.log());
         }
     }
 
@@ -58,10 +64,12 @@ class StandaloneAnalysisIT {
     void storesBlockedAndEmptyRunsAndRollsBackOnFailedEvidenceWrite(@TempDir Path temp) throws Exception {
         migrate(temp);
         var environment = environment();
-        String emptyId = snapshot(temp, environment, review("p5-empty", "Unmatched sample."));
+        String emptyId = snapshot(temp, environment, review("p5-empty", "Thanks for the reliable delivery."));
         var empty = PackagedCli.run(temp, environment, "analyze", emptyId, "2026-12-30", "1");
         assertEquals(0, empty.exitCode(), empty.log());
-        assertTrue(empty.log().contains("status=EMPTY eligible=1 analyzed=1 matched=0"));
+        assertTrue(empty.log().contains("status=EMPTY eligible=1 analyzed=1 matched=1"));
+        assertTrue(empty.log().contains("theme=delivery-reliability supporting=1 denominator=1"));
+        assertFalse(empty.log().contains("Hypothesis:"));
         assertEquals(empty.log(), PackagedCli.run(temp, environment, "result", id("Result", empty.log())).log());
 
         var blocked = PackagedCli.run(temp, environment, "analyze", emptyId, "2026-12-30", "2");

@@ -20,8 +20,9 @@ record StoredAnalysis(@Id Long id, @Embedded(onEmpty = Embedded.OnEmpty.USE_EMPT
     static StoredAnalysis completed(Context context, EvidenceGrouping.Grouped grouped) {
         var groups = grouped.groups().stream().map(group -> new Group(group.theme(), group.candidate()))
                 .collect(Collectors.toUnmodifiableSet());
-        var evidence = grouped.groups().stream().flatMap(group -> group.evidence().stream())
-                .map(need -> new Evidence(context.snapshotId(), need.reviewId(), need.theme(), need.excerpt()))
+        var evidence = grouped.groups().stream().flatMap(group -> group.evidence().stream()
+                .map(need -> new Evidence(context.snapshotId(), need.reviewId(), need.theme(), need.excerpt(),
+                        group.requests().get(need.reviewId()))))
                 .collect(Collectors.toUnmodifiableSet());
         return new StoredAnalysis(null, context, State.COMPLETED, null, grouped.matchedCount(), groups, evidence);
     }
@@ -58,6 +59,6 @@ record StoredAnalysis(@Id Long id, @Embedded(onEmpty = Embedded.OnEmpty.USE_EMPT
     }
 
     @Table(name = "analysis_evidence", schema = "ari")
-    record Evidence(long snapshotId, long reviewId, String theme, String excerpt) {
+    record Evidence(long snapshotId, long reviewId, String theme, String excerpt, String requestExcerpt) {
     }
 }

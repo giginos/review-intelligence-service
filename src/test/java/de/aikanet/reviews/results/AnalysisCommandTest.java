@@ -42,14 +42,24 @@ class AnalysisCommandTest {
 
     @Test
     void reportsCoverageAndTraceableHypothesesWithoutExcerptText() {
-        var grouped = EvidenceGrouping.group(List.of(new Need(23, "packaging-access", "Private synthetic fixture.")));
-        assertEquals(0, run(REOPEN, StoredAnalysis.completed(context(0), grouped)));
+        String excerpt = "We need packaging that is easier to open.";
+        String themeExcerpt = "A note about packaging.";
+        var grouped = EvidenceGrouping.group(List.of(new Need(23, "packaging-access", excerpt),
+                new Need(23, "packaging-access", themeExcerpt)));
+        var stored = StoredAnalysis.completed(context(0), grouped);
+        assertEquals(1, stored.evidence().size());
+        var evidence = stored.evidence().iterator().next();
+        assertEquals(themeExcerpt, evidence.excerpt());
+        assertEquals(excerpt, evidence.requestExcerpt());
+        assertEquals(0, run(REOPEN, stored));
         String messages = log.messages();
         assertTrue(messages.contains("status=COMPLETED eligible=5 analyzed=5 matched=1"));
         assertTrue(messages.contains("theme=packaging-access supporting=1 denominator=5 reviews=[23]"));
         assertTrue(messages.contains("Hypothesis: Easier-open packaging"));
         assertTrue(messages.contains("external-charge=0"));
-        assertFalse(messages.contains("Private synthetic fixture."));
+        assertTrue(messages.contains("Explicit fixture requests in reviews [23]"));
+        assertFalse(messages.contains(excerpt));
+        assertFalse(messages.contains(themeExcerpt));
     }
 
     @Test
