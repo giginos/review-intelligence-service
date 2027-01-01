@@ -20,21 +20,14 @@ public final class PackagedCli {
 
     public static Result run(Path directory, Path input, Map<String, String> environment, String... arguments)
             throws Exception {
-        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        Path jar = Path.of(System.getProperty("ari.application.jar")).toAbsolutePath();
         Path output = directory.resolve("stdout");
         Path errors = directory.resolve("stderr");
-        var command = new ArrayList<>(List.of(java.toString(), "-Djava.util.logging.SimpleFormatter.format=%5$s%n", "-jar", jar.toString()));
-        command.addAll(List.of(arguments));
-        ProcessBuilder builder = new ProcessBuilder(command)
-                .directory(directory.toFile())
+        ProcessBuilder builder = process(directory, environment, arguments)
                 .redirectOutput(output.toFile())
                 .redirectError(errors.toFile());
         if (input != null) {
             builder.redirectInput(input.toFile());
         }
-        builder.environment().keySet().removeIf(key -> key.startsWith("ARI_MIGRATION_"));
-        builder.environment().putAll(environment);
         Process process = builder.start();
 
         try {
@@ -43,6 +36,18 @@ public final class PackagedCli {
         } finally {
             process.destroyForcibly();
         }
+    }
+
+    public static ProcessBuilder process(Path directory, Map<String, String> environment, String... arguments) {
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        Path jar = Path.of(System.getProperty("ari.application.jar")).toAbsolutePath();
+        var command = new ArrayList<>(List.of(java.toString(), "-Djava.util.logging.SimpleFormatter.format=%5$s%n",
+                "-jar", jar.toString()));
+        command.addAll(List.of(arguments));
+        var builder = new ProcessBuilder(command).directory(directory.toFile());
+        builder.environment().keySet().removeIf(key -> key.startsWith("ARI_MIGRATION_"));
+        builder.environment().putAll(environment);
+        return builder;
     }
 
     public record Result(int exitCode, String output, String log) {

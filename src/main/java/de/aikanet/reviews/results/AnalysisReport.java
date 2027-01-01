@@ -18,9 +18,9 @@ final class AnalysisReport {
         var context = result.context();
         var scope = context.scope();
         var versions = context.versions();
-        int analyzed = result.state() == StoredAnalysis.State.COMPLETED ? context.eligibleCount() : 0;
         logger.info(String.format(Locale.ROOT, "Result %d: status=%s eligible=%d analyzed=%d matched=%d shortfall=%d",
-                result.id(), status(result), context.eligibleCount(), analyzed, result.matchedCount(), context.shortfall()));
+                result.id(), status(result), context.eligibleCount(), analyzedCount(result), result.matchedCount(),
+                context.shortfall()));
         logger.info(String.format(Locale.ROOT,
                 "Precheck %d: snapshot=%d minimum=%d as-of=%s mode=standalone company=%s type=%s language=%s source=%s",
                 context.precheckRunId(), context.snapshotId(), context.minimum(), context.asOfDate(),
@@ -35,13 +35,17 @@ final class AnalysisReport {
         }
     }
 
-    private static String status(StoredAnalysis result) {
+    static int analyzedCount(StoredAnalysis result) {
+        return result.state() == StoredAnalysis.State.COMPLETED ? result.context().eligibleCount() : 0;
+    }
+
+    static String status(StoredAnalysis result) {
         return result.state() == StoredAnalysis.State.COMPLETED
                 && result.groups().stream().noneMatch(group -> group.candidate() != null)
                 ? "EMPTY" : result.state().name();
     }
 
-    private static References references(StoredAnalysis result) {
+    static References references(StoredAnalysis result) {
         var all = byTheme(result.evidence().stream());
         var themes = result.groups().stream().map(StoredAnalysis.Group::theme).collect(Collectors.toSet());
         long matched = result.evidence().stream().map(StoredAnalysis.Evidence::reviewId).distinct().count();
@@ -88,6 +92,6 @@ final class AnalysisReport {
         }
     }
 
-    private record References(Map<String, List<Long>> all, Map<String, List<Long>> requests) {
+    record References(Map<String, List<Long>> all, Map<String, List<Long>> requests) {
     }
 }

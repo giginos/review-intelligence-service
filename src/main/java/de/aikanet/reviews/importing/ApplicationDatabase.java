@@ -19,8 +19,12 @@ public final class ApplicationDatabase {
         return MigrationCommand.invalidDatabaseConfiguration(url, credential);
     }
 
+    public static void validate(String url, String role, String credential) {
+        MigrationCommand.flyway(url, role, credential).validate();
+    }
+
     public static AnnotationConfigApplicationContext open(String url, String credential) {
-        MigrationCommand.flyway(url, ROLE, credential).validate();
+        validate(url, ROLE, credential);
         var context = new AnnotationConfigApplicationContext();
         try {
             var properties = context.getEnvironment().getPropertySources();

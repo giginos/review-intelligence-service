@@ -121,6 +121,16 @@ class DockerWorkflowTest(unittest.TestCase):
                                   "--rm", "-e", "ARI_DATABASE_URL", "-e", "ARI_APP_PASSWORD", "service", *arguments],
                                  calls[-1][0])
 
+    def test_dashboard_publishes_to_loopback_and_passes_only_viewer_configuration(self):
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", ARI_DOCKER_TEST_LOG=str(self.trace))
+        result = subprocess.run(["sh", "ops/compose.sh", "run", "dashboard"], cwd=self.root, env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = [json.loads(line) for line in self.trace.read_text().splitlines()]
+        self.assertEqual([*self.compose_prefix(self.local_project()), "run", "-T", "--build", "--no-deps",
+                          "--rm", "--publish", "127.0.0.1:8080:8080", "-e", "ARI_DATABASE_URL",
+                          "-e", "ARI_DASHBOARD_PASSWORD", "service", "dashboard", "--container"], calls[-1][0])
+
     def test_failed_integration_run_removes_only_its_own_project(self):
         result = self.run_make("integration-test", test_exit=9)
         self.assertNotEqual(0, result.returncode)
