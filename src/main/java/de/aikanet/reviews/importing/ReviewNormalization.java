@@ -3,11 +3,15 @@ package de.aikanet.reviews.importing;
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.EnumSet;
 import java.util.IllformedLocaleException;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
+import org.nibor.autolink.LinkExtractor;
+import org.nibor.autolink.LinkSpan;
+import org.nibor.autolink.LinkType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.function.SingletonSupplier;
 
@@ -29,8 +33,9 @@ final class ReviewNormalization {
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Cs}]");
     private static final Pattern TEXT_CONTROL = Pattern.compile("[\\p{Cc}\\p{Cs}&&[^\\n\\t]]");
-    private static final String CONTACT_POLICY = """
-            REDACT EMAIL_ADDRESS WITH REDACT (format = '[•••]');
+    private static final LinkExtractor EMAIL_ADDRESSES = LinkExtractor.builder()
+            .linkTypes(EnumSet.of(LinkType.EMAIL)).build();
+    private static final String PHONE_POLICY = """
             REDACT PHONE_NUMBER WITH REDACT (format = '[•••]') OPTIONS (region = 'US', leniency = 'STRICT_GROUPING');
             """;
 
@@ -41,7 +46,7 @@ final class ReviewNormalization {
         try {
             var filter = new PlainTextFilterService(new PhileasConfiguration(new Properties()),
                     new DefaultContextService(), new InMemoryVectorService(), null);
-            return filter.prepare(Policy.fromPhiSQL(CONTACT_POLICY));
+            return filter.prepare(Policy.fromPhiSQL(PHONE_POLICY));
         } catch (Exception _) {
             throw new ContactRedactionFailure();
         }
@@ -77,10 +82,22 @@ final class ReviewNormalization {
         String text = input.replace("\r\n", "\n").replace('\r', '\n');
         text = TEXT_CONTROL.matcher(text).replaceAll(" ");
         try {
-            return contactRedaction.obtain().filter("synthetic-import", text).getFilteredText().strip();
+            return contactRedaction.obtain().filter("synthetic-import", redactEmails(text)).getFilteredText().strip();
         } catch (Exception _) {
             throw new ContactRedactionFailure();
         }
+    }
+
+    private static String redactEmails(String text) {
+        var redacted = new StringBuilder(text.length());
+        for (var span : EMAIL_ADDRESSES.extractSpans(text)) {
+            if (span instanceof LinkSpan) {
+                redacted.append("[•••]");
+            } else {
+                redacted.append(text, span.getBeginIndex(), span.getEndIndex());
+            }
+        }
+        return redacted.toString();
     }
 
     private static LocalDate date(String input) {

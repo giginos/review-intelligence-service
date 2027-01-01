@@ -35,7 +35,8 @@ class ImportIT {
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
         assertEquals(0, migration.exitCode(), migration.log());
 
-        String synthetic = review("shared-id", "Helpful detail. Contact reader@example.invalid. "
+        String feedback = "Helpful detail. ".repeat(1_000);
+        String synthetic = review("shared-id", feedback + "Contact reader@example.invalid. "
                 + "Call +1 202 555 0142 ext 123. Delivered 2026-02-02  55 boxes intact.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
@@ -56,11 +57,11 @@ class ImportIT {
             var snapshots = context.getBean(SnapshotRepository.class);
             var retained = reviews.findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("shared-id"));
             assertEquals(1, retained.size());
-            assertEquals("Helpful detail. Contact [•••]. Call [•••]. Delivered 2026-02-02  55 boxes intact.",
+            assertEquals(feedback + "Contact [•••]. Call [•••]. Delivered 2026-02-02  55 boxes intact.",
                     retained.getFirst().reviewText());
             long reviewCount = reviews.count();
             long snapshotCount = snapshots.count();
-            verifyRedactionFailure(temp, appEnvironment, input);
+            verifyRedactionFailure(temp, appEnvironment);
             assertEquals(snapshotCount, snapshots.count());
             assertEquals(reviewCount, reviews.count());
 
@@ -102,10 +103,12 @@ class ImportIT {
         }
     }
 
-    private static void verifyRedactionFailure(Path temp, Map<String, String> environment, Path input)
+    private static void verifyRedactionFailure(Path temp, Map<String, String> environment)
             throws Exception {
         var invalid = new HashMap<>(environment);
         invalid.compute("JDK_JAVA_OPTIONS", (_, options) -> options + " -Dregex.timeout.ms=invalid");
+        Path input = write(temp, "redaction-failure.json", review("uncommitted-redaction-failure",
+                "Another review. Contact reader@example.invalid or +1 202 555 0142."));
         var failed = run(temp, invalid, input);
         assertEquals(1, failed.exitCode(), failed.log());
         assertTrue(failed.log().contains("Import failed during contact redaction."));
