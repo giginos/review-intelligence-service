@@ -20,7 +20,7 @@
 - Apply [engineering quality](specs/non-functional-constraints/engineering-quality.md) to every implementation slice. Verify the latest stable Spring Boot and latest Java LTS at bootstrap, avoid deprecated APIs, follow KIS and SOLID, use Spring Data access abstractions, and drive changes with unit and integration tests. Require at least 80% unit-test line coverage.
 - Follow the established code style in the area being changed. Match existing naming, formatting and conventions.
 - Give new features a dedicated Java package when they form a distinct boundary. Keep implementation details package-private where possible and expose only the entry points callers need.
-- Prefer existing Java and Spring abstractions. Add custom code only for requirements their standard APIs do not cover.
+- Prefer standard Java and Spring APIs. Use a maintained library with a verified license and dependency review for standard tasks such as contact detection and redaction. Keep product code focused on policy and integration.
 - Apply [ENG-009](specs/non-functional-constraints/engineering-quality.md#java-maintainability-limits) for Java complexity, file length and parameter counts.
 - Use standard Java logging for command output and diagnostics.
 - Use an unnamed variable (`_`) for a Java catch parameter when the handler does not use the exception.

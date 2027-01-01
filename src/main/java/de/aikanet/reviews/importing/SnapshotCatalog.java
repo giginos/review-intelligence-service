@@ -44,12 +44,16 @@ public class SnapshotCatalog {
     }
 
     private static void requireSyntheticScope(DatasetSnapshot snapshot) {
-        if (snapshot.profileVersion() != 1
+        if (!supportedProfile(snapshot.profileVersion())
                 || !ReviewNormalization.COMPANY.equals(snapshot.companyId())
                 || !ReviewNormalization.TYPE.equals(snapshot.reviewType())
                 || !ReviewNormalization.LANGUAGE.equals(snapshot.language())) {
             throw new IllegalStateException("Unsupported snapshot profile.");
         }
+    }
+
+    private static boolean supportedProfile(int version) {
+        return version == 1 || version == SnapshotImport.PROFILE_VERSION;
     }
 
     private static String exclusionName(String reason) {

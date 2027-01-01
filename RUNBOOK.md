@@ -48,7 +48,7 @@ sh ops/compose.sh run import "/path/to/synthetic-reviews.json"
 
 The Compose wrapper reads the file on the host and streams it to the CLI. The CLI logs the snapshot ID, raw and eligible counts, and nonzero exclusion counts through Java Util Logging. The default console handler writes to standard error. Repeating an equivalent import reuses its snapshot ID. A transaction conflict can be retried with the same input.
 
-An importer update can change the minimized text produced for a synthetic record. A re-import that changes the normalized text for an existing source ID records `CONFLICTING_ID` and preserves the committed review and its snapshots. Use a disposable database for verifying new minimization rules against synthetic fixtures. Snapshot remediation and invalidation are planned under [P6](specs/delivery-plan.md#proposed-pr-stack).
+Import only synthetic feedback. The local filters cover ordinary email addresses and valid US national or supported international phone numbers. Remove unsupported contact details when preparing fixtures. Import profile version 2 produces new snapshots while existing snapshots stay readable. A re-import that changes normalized text for an existing source ID records `CONFLICTING_ID` and preserves the committed review and its snapshots. Use a disposable database when verifying changed fixture rules. Snapshot invalidation is planned under [P6](specs/delivery-plan.md#proposed-pr-stack).
 
 ## Check standalone analysis eligibility
 

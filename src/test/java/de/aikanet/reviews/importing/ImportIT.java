@@ -34,13 +34,15 @@ class ImportIT {
                 Map.of("ARI_MIGRATION_URL", DATABASE, "ARI_MIGRATION_PASSWORD", migrator), "migrate");
         assertEquals(0, migration.exitCode(), migration.log());
 
-        String synthetic = review("shared-id", "Helpful detail. Contact reader@bücher.invalid. Call (555) 010-2048ext123 "
-                + "2026-12-01. Call 030 2026-01-23 or (030)/2026-01-23.");
+        String synthetic = review("shared-id", "Helpful detail. Contact reader@example.invalid. "
+                + "Call +1 202 555 0142 ext 123. Delivery date 2026-12-01.");
         Path input = write(temp, "reviews.json", synthetic + "," + synthetic);
         var first = run(temp, appEnvironment, input);
         assertEquals(0, first.exitCode(), first.log());
         assertTrue(first.log().contains("raw=2 eligible=1"));
         assertTrue(first.log().contains("DUPLICATE_ID=1"));
+        assertFalse(first.log().contains("reader@example.invalid"));
+        assertFalse(first.log().contains("202 555 0142"));
 
         var repeated = PackagedCli.run(temp, input, appEnvironment, "import", "-");
         assertEquals(0, repeated.exitCode(), repeated.log());
@@ -54,7 +56,7 @@ class ImportIT {
             var snapshots = context.getBean(SnapshotRepository.class);
             var retained = reviews.findBySourceIdAndSourceReviewIdIn("synthetic-store", List.of("shared-id"));
             assertEquals(1, retained.size());
-            assertEquals("Helpful detail. Contact [•••]. Call [•••] 2026-12-01. Call [•••] or [•••].",
+            assertEquals("Helpful detail. Contact [•••]. Call [•••]. Delivery date 2026-12-01.",
                     retained.getFirst().reviewText());
             long reviewCount = reviews.count();
             long snapshotCount = snapshots.count();
