@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
+import de.aikanet.reviews.comparison.ComparisonResults;
 import de.aikanet.reviews.results.StoredResultReader;
 
 @RestController
@@ -24,14 +25,21 @@ class DashboardController {
 
     private static final Pattern RESULT_ID = Pattern.compile("[1-9]\\d{0,18}");
     private final LongFunction<Optional<StoredResultReader.Result>> find;
+    private final LongFunction<Optional<ComparisonResults.Result>> comparisons;
 
     @Autowired
-    DashboardController(StoredResultReader results) {
-        this(results::find);
+    DashboardController(StoredResultReader results, ComparisonResults comparisons) {
+        this(results::find, comparisons::find);
     }
 
     DashboardController(LongFunction<Optional<StoredResultReader.Result>> find) {
+        this(find, _ -> Optional.empty());
+    }
+
+    DashboardController(LongFunction<Optional<StoredResultReader.Result>> find,
+                        LongFunction<Optional<ComparisonResults.Result>> comparisons) {
         this.find = find;
+        this.comparisons = comparisons;
     }
 
     @GetMapping("/")
@@ -51,11 +59,20 @@ class DashboardController {
 
     @GetMapping(path = "/api/results/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<StoredResultReader.Result> result(@PathVariable String id) {
+        return lookup(id, find);
+    }
+
+    @GetMapping(path = "/api/comparisons/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<ComparisonResults.Result> comparison(@PathVariable String id) {
+        return lookup(id, comparisons);
+    }
+
+    private static <T> ResponseEntity<T> lookup(String id, LongFunction<Optional<T>> finder) {
         if (!RESULT_ID.matcher(id).matches()) {
             return ResponseEntity.badRequest().build();
         }
         try {
-            return ResponseEntity.of(find.apply(Long.parseLong(id)));
+            return ResponseEntity.of(finder.apply(Long.parseLong(id)));
         } catch (NumberFormatException _) {
             return ResponseEntity.badRequest().build();
         }

@@ -65,12 +65,16 @@ final class ReviewNormalization {
     }
 
     Candidate normalize(IdentifiedReview identified) {
+        return normalize(identified, SyntheticCohort.TARGET);
+    }
+
+    Candidate normalize(IdentifiedReview identified, SyntheticCohort cohort) {
         if (identified.rejection() != null) {
             return new Candidate(null, identified.rejection());
         }
         var input = identified.input();
         String text = minimize(input.text());
-        var review = new StoredReview(null, SOURCE, identified.sourceReviewId(), COMPANY, TYPE, language(input.language()),
+        var review = new StoredReview(null, SOURCE, identified.sourceReviewId(), cohort.companyId(), TYPE, language(input.language()),
                 date(input.publishedOn()), text, input.rating(), url(input.sourceUrl()));
         return new Candidate(review, quality(review));
     }

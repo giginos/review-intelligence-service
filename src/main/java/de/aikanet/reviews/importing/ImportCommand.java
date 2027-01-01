@@ -18,7 +18,11 @@ public final class ImportCommand {
     }
 
     public static int run(String file, UnaryOperator<String> environment, Logger logger) {
-        return run(file, environment, logger, ImportCommand::persist);
+        return run(file, environment, logger, SyntheticCohort.TARGET);
+    }
+
+    public static int run(String file, UnaryOperator<String> environment, Logger logger, SyntheticCohort cohort) {
+        return run(file, environment, logger, (url, credential, batch) -> persist(url, credential, batch, cohort));
     }
 
     static int run(String file, UnaryOperator<String> environment, Logger logger,
@@ -66,9 +70,10 @@ public final class ImportCommand {
         return "-".equals(file) ? SyntheticJson.read(System.in) : SyntheticJson.read(Path.of(file));
     }
 
-    private static DatasetSnapshot persist(String url, String credential, List<SyntheticJson.InputReview> batch) {
+    private static DatasetSnapshot persist(String url, String credential, List<SyntheticJson.InputReview> batch,
+                                           SyntheticCohort cohort) {
         try (var context = ApplicationDatabase.open(url, credential)) {
-            return context.getBean(SnapshotImport.class).importReviews(batch);
+            return context.getBean(SnapshotImport.class).importReviews(batch, cohort);
         }
     }
 

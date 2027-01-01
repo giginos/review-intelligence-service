@@ -107,6 +107,19 @@ make run ARGS=dashboard
 
 Open `http://127.0.0.1:8080/` and enter the result ID printed by analysis. The viewer reads stored results and evidence after restart using its own read-only database role. Use Docker Engine 28 or newer for host loopback publishing. When running the JAR directly, `dashboard` binds the process to loopback. In Compose, Docker handles the loopback publication to the dashboard container. [AC-07](specs/delivery-plan.md#proposed-pr-stack)
 
+## Compare the fictional cohorts
+
+Apply the current schema with `make run ARGS=migrate`. Import the fictional target as usual and import the fictional comparator from a separate version 1 file. Use distinct source review IDs across the files.
+
+```sh
+sh ops/compose.sh run import target-fixture.json
+sh ops/compose.sh run import-comparator comparator-fixture.json
+make run ARGS='compare 42 43 2026-12-30'
+make run ARGS='comparison 7'
+```
+
+Use the snapshot IDs printed by the imports and the comparison ID printed by `compare`. Select **Comparison** in the dashboard to reopen that ID. The default minimum is 500 per company within their shared publication period. An optional final argument can raise that minimum. A blocked comparison records the reason and returns 3. Use a separate standalone command to analyze the target alone. [P9 comparison policy](specs/functional-constraints/synthetic-comparison.md)
+
 ## Revoke synthetic evidence
 
 Use the application database configuration from import. Use the source review ID from the synthetic input file for individual revocation. Snapshot revocation removes every member review even when another snapshot shares it. Review revocation removes only the chosen review.

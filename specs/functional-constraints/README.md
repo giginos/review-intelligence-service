@@ -38,6 +38,8 @@ Group related evidence with a justified method and calculate frequencies determi
 
 P5 groups identical validated theme keys in ascending key order. Count each review once per theme and once across all themes for matched coverage. The fixture emits only the first matching theme in configured rule order per review. Counts reflect emitted evidence and omit later matches from the same review. If a review has repeated evidence in a theme, retain the lexicographically first validated excerpt for the theme and preserve any qualifying request for that review separately. Display references in ascending review ID order. Report each group's supporting count against the full eligible snapshot count. Successful analysis covers the entire eligible set, even when some reviews have no matching phrase. Phrase and theme fragmentation are limitations of the fixture rules.
 
+P9 applies the [approved synthetic comparison policy](synthetic-comparison.md) to two attributed snapshots. Compare exact per-company counts and denominators in the common publication period. An unverified target gap is only a hypothesis with qualifying target requests. Reopening retains both snapshot references and revocation of either snapshot removes the stored comparison.
+
 ## FC-006 Opportunity hypotheses and outcomes
 
 Derive hypotheses linked to concrete evidence. Display the company or market, rationale, uncertainty, affected KPI and proposed validation action. Show valid empty outcomes distinctly from blocked, failed or incomplete runs. Enforces BR-001–007 and BR-022.
