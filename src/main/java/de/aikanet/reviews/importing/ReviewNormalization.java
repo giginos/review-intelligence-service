@@ -41,8 +41,8 @@ final class ReviewNormalization {
     private static final Pattern PHONE_PREFIX = Pattern.compile(TOKEN_START
             + "(?:(?<international>\\+(?:\\d{1,3}(?:[\\h./-]{1,3}(?:\\d{1,5}|" + PARENTHESIZED_AREA
             + "))?(?<join>" + SUBSCRIBER_JOIN + "))?)|"
-            + PARENTHESIZED_AREA + SUBSCRIBER_JOIN + "|"
-            + "(?<domestic>" + DOMESTIC_AREA + "[./])|"
+            + PARENTHESIZED_AREA + "(?:" + SUBSCRIBER_JOIN + "|\\h{0,3}\\d{3,5}-)|"
+            + "(?<domestic>" + DOMESTIC_AREA + "[./]|\\d{3,5}-)|"
             + "(?<label>(?i:call|contact|phone|tel(?:ephone)?)\\b[\\h:.]{0,4})"
             + DOMESTIC_AREA + SUBSCRIBER_JOIN + ")$");
     private static final int PHONE_PREFIX_LOOKBACK = 24;
@@ -53,6 +53,9 @@ final class ReviewNormalization {
             + "(?:" + EXTENSION + ")?(?![\\p{L}\\p{N}])");
     private static final Pattern COMPLETE_PHONE_BEFORE_DATE = Pattern.compile(PHONE.pattern() + "[\\h./-]{0,3}$");
     private static final int COMPLETE_PHONE_LOOKBACK = 96;
+    private static final int MAX_JOINED_PHONE_DIGITS = 16;
+    private static final Pattern JOINED_DIGITS = Pattern.compile("[./-](?!"
+            + DATE.pattern() + "(?![\\p{L}\\p{N}-]))\\d{1,15}(?=(?![\\p{L}\\p{N}])|" + EXTENSION + ")");
 
     private ReviewNormalization() {
     }
@@ -101,7 +104,7 @@ final class ReviewNormalization {
             int phoneStart = phonePrefixStart(text, start, dates.start());
             if (phoneStart >= 0) {
                 redacted.append(PHONE.matcher(text.substring(start, phoneStart)).replaceAll("[•••]")).append("[•••]");
-                start = phoneEnd(text, dates.end());
+                start = phoneEnd(text, phoneStart, dates.end());
             } else {
                 redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]")).append(dates.group());
                 start = dates.end();
@@ -136,9 +139,20 @@ final class ReviewNormalization {
                 .useTransparentBounds(true).find();
     }
 
-    private static int phoneEnd(String text, int subscriberEnd) {
-        var extension = PHONE_EXTENSION.matcher(text).region(subscriberEnd, text.length());
-        return extension.lookingAt() ? extension.end() : subscriberEnd;
+    private static int phoneEnd(String text, int phoneStart, int subscriberEnd) {
+        long digits = text.substring(phoneStart, subscriberEnd).chars().filter(Character::isDigit).count();
+        int end = subscriberEnd;
+        var joined = JOINED_DIGITS.matcher(text);
+        while (joined.region(end, text.length()).lookingAt()) {
+            int groupDigits = joined.end() - end - 1;
+            if (digits + groupDigits > MAX_JOINED_PHONE_DIGITS) {
+                break;
+            }
+            digits += groupDigits;
+            end = joined.end();
+        }
+        var extension = PHONE_EXTENSION.matcher(text).region(end, text.length());
+        return extension.lookingAt() ? extension.end() : end;
     }
 
     private static LocalDate date(String input) {

@@ -109,6 +109,21 @@ class ReviewNormalizationTest {
     }
 
     @Test
+    void redactsJoinedPhoneGroupsAndKeepsASeparateDate() {
+        for (String telephone : new String[]{
+                "555-2026-01-23", "(555) 010-2026-01-23", "+49 30 2026-01-23/456",
+                "+49 30 2026-01-23/45.6", "+49 30 2026-01-23/456x123"
+        }) {
+            var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
+                    "Call " + telephone + ". Delivery date 2026-02-02.", null, null));
+            assertEquals("Call [•••]. Delivery date 2026-02-02.", review.review().reviewText(), telephone);
+        }
+        var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
+                "Call +49 30 2026-01-23/456items. Call +49 30 2026-01-23.123kg.", null, null));
+        assertEquals("Call [•••]/456items. Call [•••].123kg.", review.review().reviewText());
+    }
+
+    @Test
     void rejectsRawControlCharactersBeforeTrimmingKeys() {
         for (String id : new String[]{"id\t", "\nid", "i\u0000d", "", "a".repeat(129)}) {
             var normalized = normalize(new InputReview("synthetic-store", id,
