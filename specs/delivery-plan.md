@@ -20,6 +20,8 @@ The product owner approved the [OpenAI-first scope for P8](non-functional-constr
 
 See the [approved P9 synthetic comparison policy](functional-constraints/synthetic-comparison.md) for the D-04 comparison scope, threshold and acceptance examples.
 
+See the [P10 evaluation protocol](non-functional-constraints/poc-evaluation.md) for the approved zero-cost preparation and the remaining live-run gate.
+
 ## Smallest vertical slice
 
 Import a versioned UTF-8 JSON file through a CLI with a predefined synthetic target and source mapping. Validate and minimize input, normalize and deduplicate, then transactionally persist the snapshot and import report. Proposed input fields are source identity, source review ID, company mapping, review type, language, publication date, minimized text, with rating and source URL optional. Define file and field limits before the import PR.
