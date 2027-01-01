@@ -5,7 +5,7 @@ import java.util.regex.Pattern;
 
 public record CheckInput(long snapshotId, LocalDate asOfDate, int minimum) {
 
-    private static final int DEFAULT_MINIMUM = 500;
+    public static final int DEFAULT_MINIMUM = 500;
     private static final Pattern POSITIVE_INTEGER = Pattern.compile("[1-9]\\d{0,18}");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
@@ -23,7 +23,7 @@ public record CheckInput(long snapshotId, LocalDate asOfDate, int minimum) {
         return new CheckInput(parseSnapshotId(args[1]), parseDate(args[2]), minimum);
     }
 
-    private static long parseSnapshotId(String value) {
+    public static long parseSnapshotId(String value) {
         if (!POSITIVE_INTEGER.matcher(value).matches()) {
             throw new IllegalArgumentException("Invalid snapshot ID.");
         }

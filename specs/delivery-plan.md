@@ -18,6 +18,8 @@ D-01 and the P1 portion of D-02 are approved. P1 uses the listed Java, Maven, Sp
 
 The product owner approved the [OpenAI-first scope for P8](non-functional-constraints/openai-inference-poc.md). The [local inference proposal](non-functional-constraints/local-inference-poc.md) is deferred. D-06 approval for the real OpenAI evaluation is separate.
 
+See the [approved P9 synthetic comparison policy](functional-constraints/synthetic-comparison.md) for the D-04 comparison scope, threshold and acceptance examples.
+
 ## Smallest vertical slice
 
 Import a versioned UTF-8 JSON file through a CLI with a predefined synthetic target and source mapping. Validate and minimize input, normalize and deduplicate, then transactionally persist the snapshot and import report. Proposed input fields are source identity, source review ID, company mapping, review type, language, publication date, minimized text, with rating and source URL optional. Define file and field limits before the import PR.
@@ -107,3 +109,4 @@ Compare Apify and Outscraper after separate authorization. DataForSEO remains de
 - 1 January 2027 · P6 adds snapshot-bound reuse of completed standalone results, explicit fresh evaluation, and transactional revocation of synthetic reviews or snapshots under AC-06. The packaged checks cover concurrent reuse, stale re-imports, rollback at commit and unavailable dependent results. Previously stored V3 results remain readable after migration until their evidence is revoked.
 - 1 January 2027 · P7 adds a local read-only results dashboard under AC-07. The dashboard reads existing standalone artifacts with a dedicated database viewer role and serves local assets. Packaged acceptance checks reopen a stored result after restart, exercise loopback and Host checks, compare run counts before and after viewing, and confirm revoked evidence becomes unavailable. [Dashboard runbook](../RUNBOOK.md#view-stored-results-in-the-dashboard)
 - 1 January 2027 · P8 adds the provider-neutral connector boundary, loopback OpenAI Responses verification, and stored connector usage under AC-08. The 500-review integration test exercises the connector, exact evidence, stored usage, blocked precheck and zero-request warm reuse. Paid transport, budget reservation and live model evaluation are gated separately. [ADR 004](../docs/adr/004-provider-neutral-extraction.md)
+- 1 January 2027 · P9 adds explicit fictional comparator import and stored comparisons under AC-09. Eligibility uses the common publication period and a minimum recorded per company. Packaged checks cover blocked comparison with separately eligible standalone analysis, persisted sample rates and evidence, dashboard reopening and revocation. [ADR 005](../docs/adr/005-synthetic-comparison.md)

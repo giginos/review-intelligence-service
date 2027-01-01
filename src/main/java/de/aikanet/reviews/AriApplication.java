@@ -2,10 +2,12 @@ package de.aikanet.reviews;
 
 import java.util.logging.Logger;
 
+import de.aikanet.reviews.comparison.ComparisonCommand;
 import de.aikanet.reviews.dashboard.DashboardCommand;
 import de.aikanet.reviews.extraction.ExtractionCommand;
 import de.aikanet.reviews.importing.ImportCommand;
 import de.aikanet.reviews.importing.MigrationCommand;
+import de.aikanet.reviews.importing.SyntheticCohort;
 import de.aikanet.reviews.precheck.PrecheckCommand;
 import de.aikanet.reviews.results.AnalysisCommand;
 import de.aikanet.reviews.retention.RevocationCommand;
@@ -28,12 +30,15 @@ public class AriApplication {
         if ("dashboard".equals(args[0])) {
             return DashboardCommand.run(args, System::getenv, logger);
         }
+        if ("compare".equals(args[0]) || "comparison".equals(args[0])) {
+            return ComparisonCommand.run(args, System::getenv, logger);
+        }
         return command(args, logger);
     }
 
     private static int command(String[] args, Logger logger) {
         return switch (args[0]) {
-            case "import" -> importReviews(args, logger);
+            case "import", "import-comparator" -> importReviews(args, logger);
             case "precheck", "extract", "analyze", "analyze-fresh" -> snapshotCommand(args, logger);
             case "result", "revoke" -> storedEvidenceCommand(args, logger);
             case null, default -> singleArgument(args, logger);
@@ -41,7 +46,8 @@ public class AriApplication {
     }
 
     private static int importReviews(String[] args, Logger logger) {
-        return args.length == 2 ? ImportCommand.run(args[1], System::getenv, logger) : unsupported(logger);
+        var cohort = "import".equals(args[0]) ? SyntheticCohort.TARGET : SyntheticCohort.COMPARATOR;
+        return args.length == 2 ? ImportCommand.run(args[1], System::getenv, logger, cohort) : unsupported(logger);
     }
 
     private static int storedEvidenceCommand(String[] args, Logger logger) {
@@ -90,9 +96,13 @@ public class AriApplication {
         logger.info("  analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Run and store standalone synthetic analysis.");
         logger.info("  analyze-fresh SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Recompute for evaluation.");
         logger.info("  result RESULT_ID  Reopen a stored analysis result.");
+        logger.info("  import-comparator FILE  Import synthetic merchant reviews for the configured comparator.");
+        logger.info("  compare TARGET_ID COMPARATOR_ID AS_OF_DATE [MINIMUM]  Store a comparable synthetic analysis.");
+        logger.info("  comparison RESULT_ID  Reopen a stored synthetic comparison.");
         logger.info("  dashboard  Serve stored results on http://127.0.0.1:8080.");
         logger.info("  revoke review SOURCE_REVIEW_ID  Remove a synthetic review and dependent results.");
         logger.info("  revoke snapshot SNAPSHOT_ID  Remove the snapshot's synthetic reviews and dependent results.");
+        logger.info("  revoke invalid-snapshot SNAPSHOT_ID  Invalidate a misattributed snapshot and keep review records.");
         return 0;
     }
 

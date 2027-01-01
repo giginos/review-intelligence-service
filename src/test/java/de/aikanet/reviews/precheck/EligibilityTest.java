@@ -47,7 +47,7 @@ class EligibilityTest {
     @Test
     void failsClosedForDuplicateMissingOrMisattributedMembersAndInconsistentCounts() {
         Review review = review(1, DATE);
-        Review wrongType = new Review(2, "synthetic-store", "fictitious-target", "product", DATE);
+        Review wrongType = new Review(2, "synthetic-store", "fictitious-target", "product", "en", DATE);
         var input = new CheckInput(1, DATE, 1);
 
         assertThrows(IllegalStateException.class, () -> Eligibility.evaluate(snapshot(List.of(review, review), Map.of()), input));
@@ -69,6 +69,6 @@ class EligibilityTest {
     }
 
     private static Review review(long id, LocalDate publishedOn) {
-        return new Review(id, "synthetic-store", "fictitious-target", "merchant", publishedOn);
+        return new Review(id, "synthetic-store", "fictitious-target", "merchant", "en", publishedOn);
     }
 }

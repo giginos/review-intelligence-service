@@ -21,6 +21,8 @@ Import profile version 2 removes control characters from text (except normalized
 
 See [ADR 002](../../docs/adr/002-library-contact-redaction.md) for the import policy and versioning decision.
 
+P9 adds the explicit `import-comparator FILE` command for the allowlisted fictional comparator. It uses the same source identity, JSON schema, normalization and privacy rules as target import. A source review ID already attributed to one cohort conflicts if supplied for the other. The normal `import` command continues to select the target. [Synthetic comparison policy](synthetic-comparison.md)
+
 ## Identity, repeat imports and outcomes
 
 - Count each input array element in the raw import count. Every element contributes exactly one primary outcome. For overlapping exclusions, use this precedence: missing or invalid source key, unmapped source or out-of-scope mapping, previously revoked identity, conflicting identity, duplicate identity, star-only, empty text, unusable text, invalid or missing date, invalid or mismatched language. A valid retained record is counted as eligible. Check the [revocation key](README.md#fc-009-evidence-updates-and-invalidation) before normalizing review text. Create the key during revocation only.

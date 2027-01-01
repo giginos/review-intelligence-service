@@ -1,7 +1,5 @@
 package de.aikanet.reviews.precheck;
 
-import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -20,7 +18,8 @@ record Eligibility(int rawCount, int eligibleCount, int shortfall, Map<String, I
         int eligible = reviews.size();
         return new Eligibility(snapshot.rawCount(), eligible, Math.max(0, input.minimum() - eligible),
                 snapshot.exclusions(), counts(reviews, Review::sourceId), counts(reviews, Review::companyId),
-                counts(reviews, Review::reviewType), counts(reviews, review -> age(review, input.asOfDate())));
+                counts(reviews, Review::reviewType),
+                counts(reviews, review -> ReviewAge.bucket(review.publishedOn(), input.asOfDate())));
     }
 
     private static void requireConsistentMembership(SnapshotEvidence snapshot) {
@@ -38,19 +37,5 @@ record Eligibility(int rawCount, int eligibleCount, int shortfall, Map<String, I
 
     private static Map<String, Integer> counts(List<Review> reviews, Function<Review, String> dimension) {
         return reviews.stream().collect(Collectors.groupingBy(dimension, Collectors.summingInt(_ -> 1)));
-    }
-
-    private static String age(Review review, LocalDate asOfDate) {
-        long days = ChronoUnit.DAYS.between(review.publishedOn(), asOfDate);
-        if (days < 0) {
-            return "FUTURE";
-        }
-        if (days <= 30) {
-            return "DAYS_0_30";
-        }
-        if (days <= 90) {
-            return "DAYS_31_90";
-        }
-        return days <= 365 ? "DAYS_91_365" : "DAYS_366_PLUS";
     }
 }

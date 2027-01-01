@@ -15,12 +15,14 @@ public record SnapshotEvidence(long id, int rawCount, int eligibleCount, Map<Str
     public record Scope(String sourceId, String companyId, String reviewType, String language) {
     }
 
-    public record Review(long id, String sourceId, String companyId, String reviewType, LocalDate publishedOn) {
+    public record Review(long id, String sourceId, String companyId, String reviewType, String language,
+                         LocalDate publishedOn) {
 
         public boolean inSyntheticScope() {
             return ReviewNormalization.SOURCE.equals(sourceId)
                     && ReviewNormalization.COMPANY.equals(companyId)
-                    && ReviewNormalization.TYPE.equals(reviewType);
+                    && ReviewNormalization.TYPE.equals(reviewType)
+                    && ReviewNormalization.LANGUAGE.equals(language);
         }
     }
 

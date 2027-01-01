@@ -49,6 +49,7 @@ public final class MigrationCommand {
                 .schemas("ari")
                 .createSchemas(false)
                 .cleanDisabled(true)
+                .group(true)
                 .ignoreMigrationPatterns(new String[0])
                 .validateMigrationNaming(true)
                 .loggers()

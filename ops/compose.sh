@@ -77,7 +77,7 @@ case "$action" in
         elif [ "$#" -eq 1 ] && [ "$1" = dashboard ]; then
             compose run -T --build --no-deps --rm --publish 127.0.0.1:8080:8080 \
                 -e ARI_DATABASE_URL -e ARI_DASHBOARD_PASSWORD service dashboard --container
-        elif [ "$#" -eq 2 ] && [ "$1" = import ]; then
+        elif [ "$#" -eq 2 ] && { [ "$1" = import ] || [ "$1" = import-comparator ]; }; then
             input_file="$2"
             case "$input_file" in
                 /*) ;;
@@ -88,10 +88,11 @@ case "$action" in
                 exit 2
             fi
             compose run -T --build --no-deps --rm -e ARI_DATABASE_URL -e ARI_APP_PASSWORD \
-                service import - < "$input_file"
+                service "$1" - < "$input_file"
         elif [ "$#" -gt 0 ] && { [ "$1" = precheck ] || [ "$1" = extract ] ||
                                 [ "$1" = analyze ] || [ "$1" = analyze-fresh ] ||
-                                [ "$1" = result ] || [ "$1" = revoke ]; }; then
+                                [ "$1" = result ] || [ "$1" = revoke ] ||
+                                [ "$1" = compare ] || [ "$1" = comparison ]; }; then
             compose run -T --build --no-deps --rm -e ARI_DATABASE_URL -e ARI_APP_PASSWORD service "$@"
         else
             compose run --build --no-deps --rm service "$@"

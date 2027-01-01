@@ -17,12 +17,16 @@
             <form action="/" method="get">
                 <label for="result-id">Stored result ID</label>
                 <div class="lookup">
+                    <select id="result-mode" name="mode" aria-label="Result type">
+                        <option value="standalone">Standalone</option>
+                        <option value="comparison">Comparison</option>
+                    </select>
                     <input id="result-id" name="id" inputmode="numeric" pattern="[1-9]\d{0,18}" maxlength="19" required>
                     <button>Open result</button>
                 </div>
             </form>
         </header>
-        <p id="status" role="status">Enter the result ID printed by the analysis command.</p>
+        <p id="status" role="status">Choose a result type and enter the ID printed by the CLI.</p>
         <div id="result" hidden>
             <section aria-labelledby="coverage-heading">
                 <h2 id="coverage-heading">Coverage and precheck</h2>

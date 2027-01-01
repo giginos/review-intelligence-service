@@ -59,7 +59,7 @@ class PrecheckCommandTest {
 
     @Test
     void reportsPassingChecksAndOmitsUnexpectedExceptionDetails() {
-        var review = new SnapshotEvidence.Review(1, "synthetic-store", "fictitious-target", "merchant",
+        var review = new SnapshotEvidence.Review(1, "synthetic-store", "fictitious-target", "merchant", "en",
                 LocalDate.of(2026, 12, 20));
         assertEquals(0, PrecheckCommand.run(args("8", "2026-12-30", "1"), ENVIRONMENT, log.logger(),
                 (input, _, _) -> report(input, List.of(review))));

@@ -38,6 +38,8 @@ Group related evidence with a justified method and calculate frequencies determi
 
 P5 groups identical validated theme keys in ascending key order. Count each review once per theme and once across all themes for matched coverage. The fixture emits only the first matching theme in configured rule order per review. Counts reflect emitted evidence and omit later matches from the same review. If a review has repeated evidence in a theme, retain the lexicographically first validated excerpt for the theme and preserve any qualifying request for that review separately. Display references in ascending review ID order. Report each group's supporting count against the full eligible snapshot count. Successful analysis covers the entire eligible set, even when some reviews have no matching phrase. Phrase and theme fragmentation are limitations of the fixture rules.
 
+P9 applies the [approved synthetic comparison policy](synthetic-comparison.md) to two attributed snapshots. Compare exact per-company counts and denominators in the common publication period. An unverified target gap is only a hypothesis with qualifying target requests. Reopening retains both snapshot references and revocation of either snapshot removes the stored comparison.
+
 ## FC-006 Opportunity hypotheses and outcomes
 
 Derive hypotheses linked to concrete evidence. Display the company or market, rationale, uncertainty, affected KPI and proposed validation action. Show valid empty outcomes distinctly from blocked, failed or incomplete runs. Enforces BR-001–007 and BR-022.
@@ -67,6 +69,8 @@ Simulate economic impact deterministically using explicit user assumptions. Disp
 Handle review edits, removals and rights changes. Invalidate affected snapshots, artifact caches and results. Persist a provider cursor only in sync with successfully committed import progress, where cursors are available.
 
 For the synthetic POC, `revoke review SOURCE_REVIEW_ID` removes one stored review by its synthetic import key. `revoke snapshot SNAPSHOT_ID` removes all stored review records in that snapshot, including records shared with other snapshots. Both operations remove every affected snapshot, its pre-checks and its results, including stored excerpts and reuse entries, in one database transaction. A revoked or unknown snapshot or result is unavailable by ID. Preserve unrelated reviews and snapshots. A failed operation leaves all prior data intact. Retain only a SHA-256 key derived from the canonical synthetic source review ID to reject stale re-imports as `REVOKED_ID`. This retention is scoped to the bundled synthetic source, with real provider revocation and retention policy pending under [PRIV-003](../non-functional-constraints/privacy.md). See [ADR 003](../../docs/adr/003-synthetic-artifact-lifecycle.md).
+
+An inconsistent legacy synthetic snapshot cannot safely identify which cohort's reviews to revoke. `revoke invalid-snapshot SNAPSHOT_ID` explicitly invalidates only such a snapshot and its dependent results. It retains all source review records and creates no review revocation keys. A correctly attributed or out-of-scope snapshot is ineligible for this command.
 
 ## FC-010 Analysis pre-check
 

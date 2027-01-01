@@ -11,10 +11,10 @@ import java.util.stream.Collectors;
 import de.aikanet.reviews.extraction.Extractor;
 import de.aikanet.reviews.extraction.Extractor.Need;
 
-final class EvidenceGrouping {
+public final class EvidenceGrouping {
 
-    static final int VERSION = 1;
-    static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Only the first configured "
+    public static final int VERSION = 1;
+    public static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Only the first configured "
             + "matching theme per review contributes to counts. Themes can fragment. "
             + "Counts describe this snapshot and do not establish representativeness or commercial impact.";
     static final String UNCERTAINTY = "Unvalidated synthetic hypothesis. Cause and effect are unverified.";
@@ -32,7 +32,7 @@ final class EvidenceGrouping {
     private EvidenceGrouping() {
     }
 
-    static Grouped group(List<Need> needs) {
+    public static Grouped group(List<Need> needs) {
         return group(needs, Extractor::isFixtureRequest);
     }
 
@@ -55,12 +55,12 @@ final class EvidenceGrouping {
         return new Group(theme, evidence, requests, candidate);
     }
 
-    record Grouped(long matchedCount, List<Group> groups) {
+    public record Grouped(long matchedCount, List<Group> groups) {
     }
 
-    record Group(String theme, List<Need> evidence, Map<Long, String> requests, Candidate candidate) {
+    public record Group(String theme, List<Need> evidence, Map<Long, String> requests, Candidate candidate) {
     }
 
-    record Candidate(String hypothesis, String kpi, String validationAction) {
+    public record Candidate(String hypothesis, String kpi, String validationAction) {
     }
 }

@@ -41,8 +41,13 @@ class SnapshotImport {
 
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public DatasetSnapshot importReviews(List<SyntheticJson.InputReview> input) {
+        return importReviews(input, SyntheticCohort.TARGET);
+    }
+
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public DatasetSnapshot importReviews(List<SyntheticJson.InputReview> input, SyntheticCohort cohort) {
         var outcomes = new EnumMap<Outcome, Integer>(Outcome.class);
-        var groups = group(input, outcomes);
+        var groups = group(input, outcomes, cohort);
         Map<String, StoredReview> existing = groups.isEmpty() ? Map.of()
                 : reviews.findBySourceIdAndSourceReviewIdIn(ReviewNormalization.SOURCE, groups.keySet()).stream()
                         .collect(Collectors.toMap(StoredReview::sourceReviewId, review -> review));
@@ -55,9 +60,9 @@ class SnapshotImport {
                 .filter(entry -> entry.getKey() != Outcome.ELIGIBLE)
                 .map(entry -> new DatasetSnapshot.ImportOutcome(entry.getKey().name(), entry.getValue()))
                 .collect(Collectors.toUnmodifiableSet());
-        String snapshotKey = snapshotKey(retained, outcomes);
+        String snapshotKey = snapshotKey(retained, outcomes, cohort);
         return snapshots.findBySnapshotKey(snapshotKey).orElseGet(() -> snapshots.save(new DatasetSnapshot(
-                null, snapshotKey, PROFILE_VERSION, ReviewNormalization.COMPANY, ReviewNormalization.TYPE,
+                null, snapshotKey, PROFILE_VERSION, cohort.companyId(), ReviewNormalization.TYPE,
                 ReviewNormalization.LANGUAGE, input.size(), retained.size(), excluded, retained)));
     }
 
@@ -70,10 +75,10 @@ class SnapshotImport {
     }
 
     private Map<String, List<Candidate>> group(List<SyntheticJson.InputReview> input,
-                                               Map<Outcome, Integer> outcomes) {
+                                               Map<Outcome, Integer> outcomes, SyntheticCohort cohort) {
         var identified = input.stream().map(ReviewNormalization::identify).toList();
         var revokedKeys = revokedKeys(identified);
-        return identified.stream().map(review -> candidate(review, revokedKeys))
+        return identified.stream().map(review -> candidate(review, revokedKeys, cohort))
                 .filter(candidate -> {
                     if (candidate.review() != null) {
                         return true;
@@ -85,11 +90,11 @@ class SnapshotImport {
                         TreeMap::new, Collectors.toList()));
     }
 
-    private Candidate candidate(IdentifiedReview review, Set<String> revokedKeys) {
+    private Candidate candidate(IdentifiedReview review, Set<String> revokedKeys, SyntheticCohort cohort) {
         if (review.sourceReviewId() != null && revokedKeys.contains(RevokedReviews.Key.digest(review.sourceReviewId()))) {
             return new Candidate(null, Outcome.REVOKED_ID);
         }
-        return normalization.normalize(review);
+        return normalization.normalize(review, cohort);
     }
 
     private Long retain(List<Candidate> group, StoredReview existing, Map<Outcome, Integer> outcomes) {
@@ -114,9 +119,9 @@ class SnapshotImport {
     }
 
     private static String snapshotKey(Set<DatasetSnapshot.SnapshotReview> retained,
-                                      EnumMap<Outcome, Integer> outcomes) {
+                                      EnumMap<Outcome, Integer> outcomes, SyntheticCohort cohort) {
         // Sorted immutable review identities and counts define an equivalent snapshot within the database.
-        String identity = List.of(PROFILE_VERSION, ReviewNormalization.COMPANY, ReviewNormalization.TYPE,
+        String identity = List.of(PROFILE_VERSION, cohort.companyId(), ReviewNormalization.TYPE,
                 ReviewNormalization.LANGUAGE, retained.stream().map(DatasetSnapshot.SnapshotReview::reviewId)
                         .sorted().toList(), outcomes).toString();
         try {

@@ -31,6 +31,7 @@ public final class RevocationCommand {
         return switch (target) {
             case "review" -> new Review(value);
             case "snapshot" -> new Snapshot(Long.parseLong(value));
+            case "invalid-snapshot" -> new InvalidSnapshot(Long.parseLong(value));
             default -> throw new IllegalArgumentException("Invalid revocation target.");
         };
     }
@@ -43,7 +44,7 @@ public final class RevocationCommand {
             return 2;
         }
         try {
-            return report(operation.execute(request, url, credential), logger);
+            return report(request, operation.execute(request, url, credential), logger);
         } catch (ConcurrencyFailureException _) {
             logger.warning("Revocation conflicted with another transaction. Retry the same command.");
             return 75;
@@ -59,9 +60,11 @@ public final class RevocationCommand {
         }
     }
 
-    private static int report(boolean revoked, Logger logger) {
+    private static int report(Request request, boolean revoked, Logger logger) {
         if (revoked) {
-            logger.info("Synthetic evidence revoked.");
+            logger.info(request instanceof InvalidSnapshot
+                    ? "Inconsistent synthetic snapshot invalidated. Review records were retained."
+                    : "Synthetic evidence revoked.");
             return 0;
         }
         logger.warning("Synthetic evidence unavailable.");
@@ -69,7 +72,7 @@ public final class RevocationCommand {
     }
 
     private static int invalidInput(Logger logger) {
-        logger.warning("Use revoke review SOURCE_REVIEW_ID or revoke snapshot SNAPSHOT_ID.");
+        logger.warning("Use revoke review SOURCE_REVIEW_ID, revoke snapshot SNAPSHOT_ID, or revoke invalid-snapshot SNAPSHOT_ID.");
         return 2;
     }
 
@@ -78,7 +81,7 @@ public final class RevocationCommand {
         boolean execute(Request request, String url, String credential);
     }
 
-    sealed interface Request permits Review, Snapshot {
+    sealed interface Request permits Review, Snapshot, InvalidSnapshot {
         boolean apply(EvidenceRevocation revocation);
     }
 
@@ -105,6 +108,19 @@ public final class RevocationCommand {
         @Override
         public boolean apply(EvidenceRevocation revocation) {
             return revocation.revokeSnapshot(id);
+        }
+    }
+
+    record InvalidSnapshot(long id) implements Request {
+        InvalidSnapshot {
+            if (id < 1) {
+                throw new IllegalArgumentException("Invalid snapshot ID.");
+            }
+        }
+
+        @Override
+        public boolean apply(EvidenceRevocation revocation) {
+            return revocation.invalidateMisattributedSnapshot(id);
         }
     }
 }

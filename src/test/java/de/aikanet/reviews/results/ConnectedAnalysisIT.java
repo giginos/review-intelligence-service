@@ -66,7 +66,7 @@ class ConnectedAnalysisIT {
     }
 
     private static void verifyDashboard(Path temp, long id) throws Exception {
-        PackagedDashboard.grantViewer(DATABASE, required("ARI_TEST_MIGRATOR_PASS"));
+        PackagedDashboard.grantStandaloneViewer(DATABASE, required("ARI_TEST_MIGRATOR_PASS"));
         var environment = Map.of("ARI_DATABASE_URL", DATABASE,
                 "ARI_DASHBOARD_PASSWORD", required("ARI_TEST_VIEWER_PASS"));
         try (var client = HttpClient.newHttpClient(); var _ = PackagedDashboard.start(temp, client, environment)) {

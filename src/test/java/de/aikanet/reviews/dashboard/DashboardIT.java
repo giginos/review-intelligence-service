@@ -66,7 +66,7 @@ class DashboardIT {
         var migrated = PackagedCli.run(temp, Map.of("ARI_MIGRATION_URL", DATABASE,
                 "ARI_MIGRATION_PASSWORD", migrationCredential), "migrate");
         assertEquals(0, migrated.exitCode(), migrated.log());
-        PackagedDashboard.grantViewer(DATABASE, migrationCredential);
+        PackagedDashboard.grantStandaloneViewer(DATABASE, migrationCredential);
         var viewer = jdbc("ari_viewer", required("ARI_TEST_VIEWER_PASS"));
         assertThrows(DataAccessException.class, () -> viewer.sql("SELECT id FROM ari.review").query(Long.class).list());
         assertThrows(DataAccessException.class, () -> viewer.sql("DELETE FROM ari.analysis_result WHERE false").update());
