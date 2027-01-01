@@ -1,8 +1,8 @@
-theme	request	text
+theme	request	text	supportingExcerpt
 packaging-access	true	We need packaging that is easier to open.
 packaging-access	true	Could you add a tab so I can lift the seal without scissors?
 packaging-access	true	Please make a lid that can be removed with one hand.
-packaging-access	true	A grip on the corner would help me peel back the wrapper.
+packaging-access	true	A grip on the corner would help me peel back the wrapper.	grip on the corner would help me peel back the wrapper
 packaging-access	true	I wish the jar came with a cap that needed less force.
 packaging-access	true	Can the pull ring be made wider for people with stiff fingers?
 packaging-access	true	Please avoid putting tape over the opening notch.

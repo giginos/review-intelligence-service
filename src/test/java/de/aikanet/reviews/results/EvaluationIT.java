@@ -48,7 +48,7 @@ class EvaluationIT {
 
     private static final String DATABASE = "jdbc:postgresql://postgres:5432/ari";
     private static final String MODEL = "fixture-model-2026-12-30";
-    private static final String REFERENCE_HASH = "73d03e711b14711f7fc6b7e13d83b1175dabd17c39c6f9d009f8a712d09702f0";
+    private static final String REFERENCE_HASH = "656209d8dcea0b774980c2ff4dad13d4bbbbd6c017c153f3d4d00eea53a29f89";
     private static final String DATASET_HASH = "11202c4a7253ea72ebcd87a87554243a365cebf30e3a49c578f9ca66a6e15803";
     private static final int SIZE = 500;
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -110,7 +110,7 @@ class EvaluationIT {
         var structured = fixture.score(evidence(cold));
         var summary = fixture.score(baseline.claims());
         assertEquals(new Score(3, 3, 45, 0, 0), structured);
-        assertEquals(new Score(1, 3, 45, 1, 1), summary);
+        assertEquals(new Score(2, 5, 45, 1, 1), summary);
         LOGGER.info(() -> "P10 scripted loopback dry run, external charge EUR 0, eligible input " + SIZE
                 + ". Structured " + structured + ", cold ms=" + coldMillis + ", warm ms=" + warmMillis
                 + ", cold usage=" + usage + ", warm requests=0. Summary " + summary
@@ -177,10 +177,13 @@ class EvaluationIT {
         }
     }
 
-    private record Annotation(String theme, boolean request, String text) {
+    private record Annotation(String theme, boolean request, String text, String supportingExcerpt) {
         static Annotation parse(String row) {
-            String[] fields = row.split("\\t", 3);
-            return new Annotation(fields[0], Boolean.parseBoolean(fields[1]), fields[2]);
+            String[] fields = row.split("\\t", 4);
+            String text = fields[2];
+            String support = (fields.length == 4 ? fields[3] : text).replaceFirst("[.!?]+$", "");
+            assertTrue(!support.isBlank() && text.contains(support));
+            return new Annotation(fields[0], Boolean.parseBoolean(fields[1]), text, support);
         }
     }
 
@@ -247,15 +250,21 @@ class EvaluationIT {
 
         private String summaryOutput() {
             var implied = reference.get("A grip on the corner would help me peel back the wrapper.");
-            var valid = claim(implied, implied.theme(), true);
-            var control = claim(reference.get("The product colour matched the photograph."), "delivery-reliability", false);
-            return JSON.writeValueAsString(new Summary("Scripted comparison output.", List.of(valid, valid, control)));
+            var valid = claim(implied, implied.theme(), implied.supportingExcerpt(), true);
+            var explicit = scripted.getFirst();
+            var withoutPeriod = claim(explicit, explicit.theme(), explicit.supportingExcerpt(), true);
+            var other = reference.get("Could you add a tab so I can lift the seal without scissors?");
+            var incomplete = claim(other, other.theme(), "Could you add", true);
+            var unrelated = reference.get("The product colour matched the photograph.");
+            var control = claim(unrelated, "delivery-reliability", unrelated.text(), false);
+            return JSON.writeValueAsString(new Summary("Scripted comparison output.",
+                    List.of(valid, valid, withoutPeriod, incomplete, control)));
         }
 
-        private Claim claim(Annotation annotation, String theme, boolean request) {
+        private Claim claim(Annotation annotation, String theme, String excerpt, boolean request) {
             long id = reviews.stream().filter(review -> review.reviewText().equals(annotation.text()))
                     .findFirst().orElseThrow().id();
-            return new Claim(id, theme, annotation.text(), request);
+            return new Claim(id, theme, excerpt, request);
         }
 
         Score score(List<Claim> claims) {
@@ -276,7 +285,7 @@ class EvaluationIT {
         private boolean supported(Claim claim) {
             var label = label(claim);
             return !"none".equals(label.theme()) && label.theme().equals(claim.theme()) && label.request() == claim.request()
-                    && label.text().equals(claim.excerpt());
+                    && claim.excerpt().contains(label.supportingExcerpt());
         }
 
         private Annotation label(Claim claim) {
