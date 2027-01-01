@@ -28,6 +28,10 @@ Extract structured needs from the eligible snapshot, validate the contract and e
 - Fixture adapter v2 emits the full exact excerpt when the entire minimized review equals a configured synthetic request. All other matches emit only the theme phrase. This keeps requests distinct from praise, negation, and quoted requests in longer reviews when grouping under FC-006.
 - Emit no partial needs if an adapter call or response fails. Return 0 for successful extraction, including a valid empty result, 3 for blocked eligibility, 2 for invalid input or an unknown snapshot, and 1 for an operational or response failure. Model integration, result persistence and interpretation follow in later slices.
 
+### P8 connector extraction
+
+Keep the version 1 evidence contract at the provider boundary. On the connector path accept only the three established fixture themes. Use at most eight reviews per request, 80 requests per run, 768 output tokens per request and a 60-second response deadline. Bound serialized transport bodies and cancel on deadline or interruption. Substituted responses remain untrusted. Never dispatch for blocked eligibility. See the [approved OpenAI-first scope](../non-functional-constraints/openai-inference-poc.md).
+
 ## FC-005 Evidence grouping and comparison
 
 Group related evidence with a justified method and calculate frequencies deterministically. Compare eligible, comparable strata only. Require a verified offering reference to present an unmet need as established. Label unverified gaps as hypotheses and display the scope of the analyzed sample. Enforces BR-004–005, BR-012, BR-020–021.
@@ -40,6 +44,8 @@ Derive hypotheses linked to concrete evidence. Display the company or market, ra
 
 P5 proposes candidates only when a theme includes a verified, complete synthetic fixture request. The fixture requests cover easier-to-open packaging, clearer instructions, and reliability after late deliveries. Literal theme matches, including praise or a quoted request embedded in a longer review, contribute to counts without supporting a candidate. Each candidate cites only the reviews that made the qualifying request, names an affected KPI and validation action, and carries synthetic and unvalidated uncertainty. Counts describe the analyzed snapshot. They do not establish representativeness, an unmet market need or commercial impact. A completed run can include evidence groups and have zero candidates.
 
+P8 retains the qualifying-request rule for connector verification. A model-supplied excerpt supports a candidate only if it matches the complete minimized review and the existing synthetic request rule. Exact substrings from other reviews remain theme evidence.
+
 ## FC-007 Stored results and artifact reuse
 
 Persist and display previous runs, evidence, coverage, limitations and costs. Read stored results without network-triggered refreshes, model calls, remote assets or external link previews. Reuse artifacts only when versions, inputs and rights permit.
@@ -49,6 +55,8 @@ P5 adds `analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]` and `result RESULT_ID` for th
 Reopen by result ID through local PostgreSQL. Reopening performs no pre-check, extraction, import or external requests. The CLI reports scope, outcomes, limitations, review IDs and counts. Evidence excerpts are stored for later evidence inspection and stay out of CLI logs.
 
 P6 ordinary `analyze` reuses a completed result, including one with no candidates, when the immutable snapshot, effective date and minimum, adapter, extraction schema, processing and grouping versions match. The synthetic scope and import profile are fixed by the snapshot. A cache hit returns the original result and pre-check IDs without running pre-check or extraction again. `analyze-fresh` explicitly recomputes for evaluation without replacing the ordinary reusable result. Blocked and failed runs remain viewable while their snapshots are available and are never reused for processing. Previously stored results without a reuse key remain viewable.
+
+P8 includes the connector and immutable model identity and prompt version in compatibility. It records attempt and token counts on the loopback substitute path, with unknown token totals on a failed exchange. Stored usage describes the original run. Reuse and reopening do not add invocations, and no paid path is enabled.
 
 ## FC-008 Economic simulation
 

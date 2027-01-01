@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
+import de.aikanet.reviews.extraction.Extractor.Usage;
 import de.aikanet.reviews.importing.SnapshotEvidence.Scope;
 
 @Service
@@ -26,7 +27,7 @@ public class StoredResultReader {
         AnalysisReport.references(result);
         var context = result.context();
         var run = new Run(Long.toString(context.snapshotId()), Long.toString(context.precheckRunId()),
-                context.asOfDate(), context.scope(), versions(context.versions()));
+                context.asOfDate(), context.scope(), versions(context.versions()), context.usage());
         var coverage = new Coverage(context.minimum(), context.eligibleCount(), AnalysisReport.analyzedCount(result),
                 result.matchedCount(), context.shortfall());
         var groups = result.groups().stream().sorted(Comparator.comparing(StoredAnalysis.Group::theme))
@@ -57,7 +58,8 @@ public class StoredResultReader {
                          String uncertainty, List<Group> groups) {
     }
 
-    public record Run(String snapshotId, String precheckRunId, LocalDate asOfDate, Scope scope, Versions versions) {
+    public record Run(String snapshotId, String precheckRunId, LocalDate asOfDate, Scope scope, Versions versions,
+                      Usage usage) {
     }
 
     public record Versions(String adapter, int schemaVersion, int processingVersion, int groupingVersion) {

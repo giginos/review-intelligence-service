@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -13,12 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
@@ -28,17 +25,18 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import de.aikanet.reviews.importing.ApplicationDatabase;
 import de.aikanet.reviews.testing.PackagedCli;
+import de.aikanet.reviews.testing.PackagedDashboard;
 
+import static de.aikanet.reviews.testing.PackagedDashboard.ADDRESS;
+import static de.aikanet.reviews.testing.PackagedDashboard.request;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 class DashboardIT {
 
     private static final String DATABASE = "jdbc:postgresql://postgres:5432/ari";
-    private static final URI ADDRESS = URI.create("http://127.0.0.1:8080");
     private static final String HOSTILE = "Packaging is easier to open. <img src='/unexpected'> javascript:invalid()";
 
     @Test
@@ -47,12 +45,14 @@ class DashboardIT {
         String result = storeResult(temp);
         String path = "/api/results/" + result;
         long count = runCount();
+        var environment = Map.of("ARI_DATABASE_URL", DATABASE,
+                "ARI_DASHBOARD_PASSWORD", required("ARI_TEST_VIEWER_PASS"), "SERVER_ADDRESS", "0.0.0.0");
         try (var client = HttpClient.newHttpClient()) {
-            try (var _ = start(temp, client)) {
+            try (var _ = PackagedDashboard.start(temp, client, environment)) {
                 verifyReadOnlyBoundary(client);
                 verifyResult(client, path);
             }
-            try (var _ = start(temp, client)) {
+            try (var _ = PackagedDashboard.start(temp, client, environment)) {
                 verifyResult(client, path);
                 assertEquals(count, runCount());
                 assertEquals(0, cli(temp, "revoke", "review", "p7-hostile").exitCode());
@@ -66,8 +66,7 @@ class DashboardIT {
         var migrated = PackagedCli.run(temp, Map.of("ARI_MIGRATION_URL", DATABASE,
                 "ARI_MIGRATION_PASSWORD", migrationCredential), "migrate");
         assertEquals(0, migrated.exitCode(), migrated.log());
-        var admin = jdbc("ari_migrator", migrationCredential);
-        admin.sql(new ClassPathResource("db/dashboard-grants.sql").getContentAsString(StandardCharsets.UTF_8)).update();
+        PackagedDashboard.grantViewer(DATABASE, migrationCredential);
         var viewer = jdbc("ari_viewer", required("ARI_TEST_VIEWER_PASS"));
         assertThrows(DataAccessException.class, () -> viewer.sql("SELECT id FROM ari.review").query(Long.class).list());
         assertThrows(DataAccessException.class, () -> viewer.sql("DELETE FROM ari.analysis_result WHERE false").update());
@@ -131,39 +130,6 @@ class DashboardIT {
         assertFalse(response.body().contains(HOSTILE));
     }
 
-    private static HttpResponse<String> request(HttpClient client, String path) throws Exception {
-        var request = HttpRequest.newBuilder(ADDRESS.resolve(path)).timeout(Duration.ofSeconds(2)).build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private static RunningDashboard start(Path temp, HttpClient client) throws Exception {
-        Path log = temp.resolve("dashboard.log");
-        var process = PackagedCli.process(temp, Map.of("ARI_DATABASE_URL", DATABASE,
-                        "ARI_DASHBOARD_PASSWORD", required("ARI_TEST_VIEWER_PASS"), "SERVER_ADDRESS", "0.0.0.0"),
-                "dashboard").redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        var dashboard = new RunningDashboard(process);
-        try {
-            waitForDashboard(process, client);
-            return dashboard;
-        } catch (Exception | AssertionError failure) {
-            dashboard.close();
-            throw new AssertionError(Files.readString(log), failure);
-        }
-    }
-
-    private static void waitForDashboard(Process process, HttpClient client) throws Exception {
-        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
-        while (process.isAlive() && System.nanoTime() < deadline) {
-            try {
-                assertEquals(200, request(client, "/").statusCode());
-                return;
-            } catch (IOException _) {
-                Thread.sleep(100);
-            }
-        }
-        fail("Dashboard did not start");
-    }
-
     private static PackagedCli.Result cli(Path temp, String... arguments) throws Exception {
         return PackagedCli.run(temp, Map.of("ARI_DATABASE_URL", DATABASE,
                 "ARI_APP_PASSWORD", required("ARI_TEST_APP_PASS")), arguments);
@@ -199,17 +165,5 @@ class DashboardIT {
 
     @Table(name = "precheck_run", schema = "ari")
     record PrecheckRun(@Id Long id) {
-    }
-
-    private record RunningDashboard(Process process) implements AutoCloseable {
-
-        @Override
-        public void close() throws InterruptedException {
-            process.destroy();
-            if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                assertTrue(process.waitFor(5, TimeUnit.SECONDS));
-            }
-        }
     }
 }

@@ -86,6 +86,6 @@ class AnalysisCommandTest {
     private static StoredAnalysis.Context context(int shortfall) {
         return new StoredAnalysis.Context(7, 12, 5, LocalDate.of(2026, 12, 30), 5 - shortfall, shortfall,
                 SnapshotEvidence.syntheticScope(), new StoredAnalysis.Versions("fixture", 1, 1, 1),
-                EvidenceGrouping.LIMITATION, EvidenceGrouping.UNCERTAINTY);
+                EvidenceGrouping.LIMITATION, EvidenceGrouping.UNCERTAINTY, null);
     }
 }

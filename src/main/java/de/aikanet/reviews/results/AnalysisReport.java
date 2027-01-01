@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -27,6 +28,11 @@ final class AnalysisReport {
                 scope.companyId(), scope.reviewType(), scope.language(), scope.sourceId()));
         logger.info(String.format(Locale.ROOT, "adapter=%s schema=%d processing=%d grouping=%d external-charge=0",
                 versions.adapter(), versions.schemaVersion(), versions.processingVersion(), versions.groupingVersion()));
+        var usage = context.usage();
+        if (usage != null) {
+            logger.info(String.format(Locale.ROOT, "Loopback attempts=%d input-tokens=%s output-tokens=%s", usage.requests(),
+                    Objects.toString(usage.inputTokens(), "unknown"), Objects.toString(usage.outputTokens(), "unknown")));
+        }
         logger.info(context.limitations());
         switch (result.state()) {
             case COMPLETED -> writeGroups(result, references, logger);

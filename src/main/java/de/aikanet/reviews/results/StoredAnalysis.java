@@ -9,6 +9,7 @@ import org.springframework.data.relational.core.mapping.Embedded;
 import org.springframework.data.relational.core.mapping.MappedCollection;
 import org.springframework.data.relational.core.mapping.Table;
 
+import de.aikanet.reviews.extraction.Extractor.Usage;
 import de.aikanet.reviews.importing.SnapshotEvidence.Scope;
 
 @Table(name = "analysis_result", schema = "ari")
@@ -49,7 +50,8 @@ record StoredAnalysis(@Id Long id, @Embedded(onEmpty = Embedded.OnEmpty.USE_EMPT
     record Context(long precheckRunId, long snapshotId, int minimum, LocalDate asOfDate, int eligibleCount,
                    int shortfall, @Embedded(onEmpty = Embedded.OnEmpty.USE_EMPTY) Scope scope,
                    @Embedded(onEmpty = Embedded.OnEmpty.USE_EMPTY) Versions versions,
-                   String limitations, String uncertainty) {
+                   String limitations, String uncertainty,
+                   @Embedded(onEmpty = Embedded.OnEmpty.USE_NULL, prefix = "inference_") Usage usage) {
     }
 
     record Versions(String adapter, int schemaVersion, int processingVersion, int groupingVersion) {

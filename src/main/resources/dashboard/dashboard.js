@@ -60,8 +60,8 @@ function renderResult(result) {
         'Schema version': versions.schemaVersion,
         'Processing version': versions.processingVersion,
         'Grouping version': versions.groupingVersion,
-        'Mode': 'Standalone fixture analysis',
-        'Usage and charges': '0 model invocations · 0 external calls · 0 external charges'
+        'Mode': run.usage ? 'Connector verification' : 'Standalone fixture analysis',
+        'Usage and charges': describeUsage(run.usage)
     });
     const evidence = document.querySelector('#evidence');
     if (result.groups.length === 0) {
@@ -71,6 +71,14 @@ function renderResult(result) {
         showGroup(evidence, group, coverage.eligible);
     }
     document.querySelector('#result').hidden = false;
+}
+
+function describeUsage(usage) {
+    if (!usage) {
+        return '0 model invocations · 0 external calls · 0 external charges';
+    }
+    return `${usage.requests} loopback attempts · ${usage.inputTokens ?? 'Unknown'} input tokens · `
+        + `${usage.outputTokens ?? 'Unknown'} output tokens · 0 external charges`;
 }
 
 function showGroup(parent, group, eligible) {

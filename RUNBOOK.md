@@ -128,6 +128,8 @@ The target creates a unique Compose project and a temporary database credential 
 
 The Java integration suite exercises the packaged CLI and uses independently authenticated migration and application roles to verify repository persistence and schema permissions. It checks repeat migration after restart and rejection of an invalid migration checksum.
 
+The P8 connector integration test uses a credential-free OpenAI Responses substitute on loopback. It imports 500 synthetic reviews and checks precheck, provider batching, stored evidence and usage, cache reuse, and reopening through the packaged CLI and dashboard HTTP endpoint. Run this with the same `make integration-test` target. No OpenAI key is needed. The regular analysis CLI still runs the deterministic fixture. [AC-08](specs/delivery-plan.md#proposed-pr-stack)
+
 The [local Git hook](README.md#local-commit-checks) runs this target against a temporary copy of the staged files. Docker must be running when committing with the hook enabled.
 
 ## Troubleshooting
