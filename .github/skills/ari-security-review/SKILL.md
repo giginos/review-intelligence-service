@@ -30,6 +30,7 @@ license: MIT
 - For invalidation, follow the stored dependency links separately from the rule that authorizes the operation. Seed a legacy link before the guard, vary each scope field used in a filter, and verify through the normal command that affected artifacts disappear and unrelated records survive.
 - For eligibility and blocked outcomes, follow each field from its database projection through validation, storage, and display. Verify a mismatched row stays visible long enough to record the required reason. Check that unavailable evidence is distinguishable from a measured zero and that existing results can still be reopened.
 - For permissions, verify both an existing role after upgrade and a role provisioned after migration whenever both are supported. Run the real consumer with the intended role, prove a denied operation, and check that fixture setup neither grants the permission under test nor drops coverage of another supported setup.
+- When a migration carries access forward, test an authorized role and a role that exists without the underlying grants. Check that the migration preserves prior revocations.
 - Give the independent reviewer the relevant prior schema and provisioning path as well as the candidate. Record the starting schema or role, the command exercised, and the observed result. A clean install or a successful build alone leaves upgrade behavior unverified.
 
 ## Check acceptance scenarios through the user workflow

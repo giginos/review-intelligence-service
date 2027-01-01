@@ -99,7 +99,7 @@ class ComparisonIT {
     }
 
     private static void verifyDashboardAndRevocation(Path temp, String comparison, BlockedRun blocked) throws Exception {
-        PackagedDashboard.grantStandaloneViewer(DATABASE, required("ARI_TEST_MIGRATOR_PASS"));
+        provisionViewer();
         var viewer = Map.of("ARI_DATABASE_URL", DATABASE, "ARI_DASHBOARD_PASSWORD", required("ARI_TEST_VIEWER_PASS"));
         try (var client = HttpClient.newHttpClient(); var _ = PackagedDashboard.start(temp, client, viewer)) {
             String path = "/api/comparisons/" + comparison;
@@ -116,7 +116,7 @@ class ComparisonIT {
             assertEquals(2, theme.path("target").path("matched").intValue());
             assertTrue(theme.path("target").path("evidence").get(0).path("supportingRequest").asBoolean());
             verifyMembershipConstraint(report, theme);
-            verifyProductionViewerGrants(client, path, "/api/results/" + blocked.standalone());
+            assertEquals(200, PackagedDashboard.request(client, "/api/results/" + blocked.standalone()).statusCode());
             String comparator = report.path("comparator").path("snapshotId").stringValue();
             assertEquals(2, run(temp, "revoke", "invalid-snapshot", comparator).exitCode());
             var revoked = run(temp, "revoke", "snapshot", comparator);
@@ -143,21 +143,18 @@ class ComparisonIT {
         assertTrue(report.path("themes").isEmpty());
     }
 
-    private static void verifyProductionViewerGrants(HttpClient client, String comparisonPath, String standalonePath)
-            throws Exception {
+    private static void provisionViewer() throws Exception {
         var administrator = jdbc("ari_migrator", "ARI_TEST_MIGRATOR_PASS");
         var viewer = jdbc("ari_viewer", "ARI_TEST_VIEWER_PASS");
-        administrator.sql("""
-                REVOKE SELECT ON ari.flyway_schema_history, ari.analysis_result, ari.analysis_group,
-                    ari.analysis_evidence, ari.comparison_result FROM ari_viewer
-                """).update();
         var readDenied = assertThrows(DataAccessException.class,
                 () -> viewer.sql("SELECT id FROM ari.comparison_result").query(Long.class).list());
         assertPermissionDenied(readDenied);
+        administrator.sql("""
+                REVOKE SELECT ON ari.flyway_schema_history, ari.analysis_result, ari.analysis_group,
+                    ari.analysis_evidence FROM ari_viewer
+                """).update();
         var grants = new ClassPathResource("db/dashboard-grants.sql").getContentAsString(StandardCharsets.UTF_8);
         administrator.sql(grants).update();
-        assertEquals(200, PackagedDashboard.request(client, comparisonPath).statusCode());
-        assertEquals(200, PackagedDashboard.request(client, standalonePath).statusCode());
         assertPermissionDenied(assertThrows(DataAccessException.class,
                 () -> viewer.sql("DELETE FROM ari.comparison_result WHERE false").update()));
         assertPermissionDenied(assertThrows(DataAccessException.class,
