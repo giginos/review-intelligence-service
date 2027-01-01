@@ -52,7 +52,10 @@ class ComparisonPolicyTest {
         assertEquals(1, assessed.comparator().counts().ages().get("FUTURE"));
 
         var apart = snapshot(SyntheticCohort.COMPARATOR, 500, DATE, DATE);
-        assertEquals("NO_SHARED_PUBLICATION_PERIOD", ComparisonPolicy.assess(INPUT, target, apart).reason());
+        var noOverlap = ComparisonPolicy.assess(INPUT, target, apart);
+        assertEquals("NO_SHARED_PUBLICATION_PERIOD", noOverlap.reason());
+        assertEquals(501, noOverlap.target().counts().outsidePeriod());
+        assertEquals(500, noOverlap.comparator().counts().outsidePeriod());
         var old = snapshot(SyntheticCohort.TARGET, 500, first.minusDays(1), first.minusDays(1));
         assertEquals("NO_SHARED_PUBLICATION_PERIOD", ComparisonPolicy.assess(INPUT, old, apart).reason());
     }

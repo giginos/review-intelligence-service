@@ -1,5 +1,7 @@
 package de.aikanet.reviews.importing;
 
+import java.util.List;
+
 import org.springframework.data.annotation.Id;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 import org.springframework.data.relational.core.mapping.Table;
@@ -44,8 +46,11 @@ public class EvidenceRevocation {
 
     private boolean revoke(DatasetSnapshot snapshot) {
         if (!snapshot.reviews().isEmpty()) {
-            reviews.deleteAllById(snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId)
-                    .sorted().toList());
+            var ids = snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId).sorted().toList();
+            if (!verifiedMembership(snapshot, ids)) {
+                return false;
+            }
+            reviews.deleteAllById(ids);
             return true;
         }
         if (!aggregates.existsById(snapshot.id(), EmptySnapshot.class)) {
@@ -53,6 +58,13 @@ public class EvidenceRevocation {
         }
         aggregates.deleteById(snapshot.id(), EmptySnapshot.class);
         return true;
+    }
+
+    private boolean verifiedMembership(DatasetSnapshot snapshot, List<Long> ids) {
+        var members = reviews.findAllByIdInAndLanguage(ids, snapshot.language());
+        return members.size() == ids.size() && members.stream().allMatch(review ->
+                ReviewNormalization.SOURCE.equals(review.sourceId()) && snapshot.companyId().equals(review.companyId())
+                        && snapshot.reviewType().equals(review.reviewType()));
     }
 
     @Table(name = "empty_synthetic_snapshot", schema = "ari")

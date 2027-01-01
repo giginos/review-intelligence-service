@@ -14,7 +14,7 @@ import de.aikanet.reviews.extraction.Extractor.Need;
 public final class EvidenceGrouping {
 
     public static final int VERSION = 1;
-    static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Only the first configured "
+    public static final String LIMITATION = "Synthetic snapshot and literal phrase matching. Only the first configured "
             + "matching theme per review contributes to counts. Themes can fragment. "
             + "Counts describe this snapshot and do not establish representativeness or commercial impact.";
     static final String UNCERTAINTY = "Unvalidated synthetic hypothesis. Cause and effect are unverified.";

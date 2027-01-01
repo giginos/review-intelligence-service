@@ -3,19 +3,28 @@ package de.aikanet.reviews.comparison;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.jdbc.core.JdbcAggregateOperations;
+import org.springframework.data.relational.core.mapping.Table;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
 
 import de.aikanet.reviews.testing.PackagedCli;
 import de.aikanet.reviews.testing.PackagedDashboard;
+import de.aikanet.reviews.importing.ApplicationDatabase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ComparisonIT {
@@ -57,6 +66,7 @@ class ComparisonIT {
         var incorrectRole = run(temp, "compare", target, target, AS_OF);
         assertEquals(3, incorrectRole.exitCode(), incorrectRole.log());
         assertTrue(incorrectRole.log().contains("EXPECTED_TARGET_AND_COMPARATOR"));
+        assertFalse(incorrectRole.log().contains("Fictional peer"));
         assertEquals(1, run(temp, "precheck", comparator, AS_OF).exitCode());
         var standalone = run(temp, "analyze", target, AS_OF);
         assertEquals(0, standalone.exitCode(), standalone.log());
@@ -92,10 +102,23 @@ class ComparisonIT {
             assertEquals(500, report.path("comparator").path("eligible").intValue());
             assertEquals(2, theme.path("target").path("matched").intValue());
             assertTrue(theme.path("target").path("evidence").get(0).path("supportingRequest").asBoolean());
+            verifyMembershipConstraint(report, theme);
             assertEquals(0, run(temp, "revoke", "review", "p9-comparator-0").exitCode());
             assertEquals(404, PackagedDashboard.request(client, path).statusCode());
             assertEquals(2, run(temp, "comparison", comparison).exitCode());
             assertEquals(0, run(temp, "result", standalone).exitCode());
+        }
+    }
+
+    private static void verifyMembershipConstraint(JsonNode report, JsonNode theme) {
+        long review = Long.parseLong(theme.path("target").path("evidence").get(0).path("reviewId").stringValue());
+        long comparator = Long.parseLong(report.path("comparator").path("snapshotId").stringValue());
+        try (var context = ApplicationDatabase.open(DATABASE, required("ARI_TEST_APP_PASS"))) {
+            var aggregates = context.getBean(JdbcAggregateOperations.class);
+            var failure = assertThrows(RuntimeException.class, () -> aggregates.insert(new Membership(review, comparator)));
+            var cause = assertInstanceOf(SQLException.class, NestedExceptionUtils.getMostSpecificCause(failure));
+            assertEquals("23514", cause.getSQLState());
+            assertTrue(cause.getMessage().contains("Snapshot membership must match the synthetic cohort"));
         }
     }
 
@@ -143,5 +166,9 @@ class ComparisonIT {
         var value = System.getenv(key);
         assertTrue(value != null && !value.isBlank(), () -> key + " must be set by Docker verification");
         return value;
+    }
+
+    @Table(name = "snapshot_review", schema = "ari")
+    record Membership(@Id Long reviewId, long snapshotId) {
     }
 }

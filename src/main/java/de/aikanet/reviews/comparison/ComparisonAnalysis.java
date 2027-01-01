@@ -104,11 +104,11 @@ class ComparisonAnalysis {
                                            List<ComparisonReport.Theme> themes) {
         var period = assessment.window() == null ? null : assessment.window().display();
         String reason = status == Status.FAILED ? "EXTRACTION_FAILED" : assessment.reason();
+        String relationship = ComparisonPolicy.INVALID_ROLES.equals(reason) ? null
+                : "Fictional peer in the same simulated merchant category.";
         return new ComparisonReport(status, reason, input.target().minimum(), input.target().asOfDate().toString(), period,
                 assessment.target().counts(), assessment.comparator().counts(), themes,
-                "Fictional peer in the same simulated merchant category.",
-                "Synthetic samples within the shared date interval. Sample sizes and timing may differ. "
-                        + "Offerings, representativeness and commercial impact are unverified.",
+                relationship, EvidenceGrouping.LIMITATION + " Sample sizes and timing may differ. Offerings are unverified.",
                 new ComparisonReport.Versions(1, Extractor.versions(), EvidenceGrouping.VERSION));
     }
 }

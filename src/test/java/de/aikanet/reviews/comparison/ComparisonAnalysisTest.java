@@ -51,8 +51,20 @@ class ComparisonAnalysisTest {
         ComparisonCommand.write(result, log.logger());
         assertTrue(log.messages().contains("Target 2/500 (0.40%)"));
         assertTrue(log.messages().contains("Unverified hypothesis:"));
+        assertTrue(log.messages().contains("Only the first configured matching theme per review"));
         assertTrue(log.messages().contains("external-charge=0"));
         assertFalse(log.messages().contains(REQUEST));
+    }
+
+    @Test
+    void doesNotClaimAPeerRelationshipWhenTheSelectedRolesAreWrong() {
+        var target = snapshot(SyntheticCohort.TARGET, 500, DATE, DATE);
+        var service = new ComparisonAnalysis(_ -> Optional.of(target), _ -> fail("Unexpected text read"), results);
+        var blocked = service.compare(INPUT).orElseThrow();
+        assertNull(blocked.report().relationship());
+        ComparisonCommand.write(blocked, log.logger());
+        assertTrue(log.messages().contains("EXPECTED_TARGET_AND_COMPARATOR"));
+        assertFalse(log.messages().contains("Fictional peer"));
     }
 
     @Test

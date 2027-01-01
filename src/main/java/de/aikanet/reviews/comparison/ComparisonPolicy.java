@@ -9,10 +9,12 @@ import java.util.stream.Collectors;
 import de.aikanet.reviews.importing.SnapshotCatalog.ComparisonSnapshot;
 import de.aikanet.reviews.importing.SnapshotEvidence.Review;
 import de.aikanet.reviews.importing.SyntheticCohort;
+import de.aikanet.reviews.precheck.CheckInput;
 import de.aikanet.reviews.precheck.ReviewAge;
 
 final class ComparisonPolicy {
 
+    static final String INVALID_ROLES = "EXPECTED_TARGET_AND_COMPARATOR";
     private static final Comparator<Review> PUBLICATION_DATE = Comparator.comparing(Review::publishedOn);
 
     private ComparisonPolicy() {
@@ -22,16 +24,15 @@ final class ComparisonPolicy {
         String scopeProblem = scopeProblem(target, comparator);
         var date = input.target().asOfDate();
         var window = scopeProblem == null ? sharedWindow(target, comparator, date) : null;
-        int minimum = input.target().minimum();
-        var targetSlice = slice(target, date, minimum, window);
-        var comparatorSlice = slice(comparator, date, minimum, window);
+        var targetSlice = slice(target, input.target(), window, scopeProblem == null);
+        var comparatorSlice = slice(comparator, input.target(), window, scopeProblem == null);
         String reason = scopeProblem == null ? periodProblem(window, targetSlice, comparatorSlice) : scopeProblem;
         return new Assessment(targetSlice, comparatorSlice, window, reason);
     }
 
     private static String scopeProblem(ComparisonSnapshot target, ComparisonSnapshot comparator) {
         if (!expectedCohorts(target, comparator)) {
-            return "EXPECTED_TARGET_AND_COMPARATOR";
+            return INVALID_ROLES;
         }
         if (!target.scope().reviewType().equals(comparator.scope().reviewType())) {
             return "MISMATCHED_REVIEW_TYPE";
@@ -99,14 +100,14 @@ final class ComparisonPolicy {
         return reviews.isEmpty() ? null : new Window(reviews.getFirst().publishedOn(), reviews.getLast().publishedOn());
     }
 
-    private static Slice slice(ComparisonSnapshot snapshot, LocalDate asOf, int minimum, Window window) {
+    private static Slice slice(ComparisonSnapshot snapshot, CheckInput input, Window window, boolean dateGateRan) {
         var data = snapshot.data();
         var selected = window == null ? List.<Review>of() : data.reviews().stream().filter(window::includes).toList();
         Map<String, Integer> ages = data.reviews().stream().collect(Collectors.groupingBy(
-                review -> ReviewAge.bucket(review.publishedOn(), asOf), Collectors.summingInt(_ -> 1)));
+                review -> ReviewAge.bucket(review.publishedOn(), input.asOfDate()), Collectors.summingInt(_ -> 1)));
         var counts = new ComparisonReport.Cohort(Long.toString(data.id()), snapshot.scope(), data.rawCount(),
-                data.eligibleCount(), window == null ? null : data.eligibleCount() - selected.size(), selected.size(),
-                Math.max(0, minimum - selected.size()), data.exclusions(), ages);
+                data.eligibleCount(), dateGateRan ? data.eligibleCount() - selected.size() : null, selected.size(),
+                Math.max(0, input.minimum() - selected.size()), data.exclusions(), ages);
         return new Slice(counts, selected);
     }
 

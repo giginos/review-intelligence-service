@@ -47,7 +47,7 @@ function renderComparison(result) {
     showFields(document.querySelector('#coverage'), {
         'Common publication period': report.period ? `${report.period.from} to ${report.period.through}` : 'Unavailable',
         'As of': report.asOfDate,
-        'Relationship': report.relationship,
+        'Relationship': report.relationship ?? 'Unavailable',
         'Quality limitations': report.limitations
     });
     const run = document.querySelector('#run');

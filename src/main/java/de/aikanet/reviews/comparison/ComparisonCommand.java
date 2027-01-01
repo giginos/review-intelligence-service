@@ -79,7 +79,9 @@ public final class ComparisonCommand {
         if (report.period() != null) {
             logger.info("Shared publication period: " + report.period().from() + " through " + report.period().through());
         }
-        logger.info(report.relationship());
+        if (report.relationship() != null) {
+            logger.info(report.relationship());
+        }
         logger.info(report.limitations());
         logger.info(String.format(Locale.ROOT, "policy=%d adapter=%s schema=%d processing=%d grouping=%d external-charge=0",
                 report.versions().policy(), report.versions().extraction().adapter(), report.versions().extraction().schema(),
