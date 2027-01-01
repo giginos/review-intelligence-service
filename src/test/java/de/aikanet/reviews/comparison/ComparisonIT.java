@@ -1,6 +1,7 @@
 package de.aikanet.reviews.comparison;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -10,9 +11,13 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 import org.springframework.data.relational.core.mapping.Table;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
@@ -105,6 +110,7 @@ class ComparisonIT {
             assertEquals(2, theme.path("target").path("matched").intValue());
             assertTrue(theme.path("target").path("evidence").get(0).path("supportingRequest").asBoolean());
             verifyMembershipConstraint(report, theme);
+            verifyProductionViewerGrants(client, path);
             assertEquals(2, run(temp, "revoke", "invalid-snapshot", report.path("comparator")
                     .path("snapshotId").stringValue()).exitCode());
             assertEquals(0, run(temp, "revoke", "review", "p9-comparator-0").exitCode());
@@ -112,6 +118,30 @@ class ComparisonIT {
             assertEquals(2, run(temp, "comparison", comparison).exitCode());
             assertEquals(0, run(temp, "result", standalone).exitCode());
         }
+    }
+
+    private static void verifyProductionViewerGrants(HttpClient client, String path) throws Exception {
+        var administrator = jdbc("ari_migrator", "ARI_TEST_MIGRATOR_PASS");
+        var viewer = jdbc("ari_viewer", "ARI_TEST_VIEWER_PASS");
+        administrator.sql("REVOKE SELECT ON ari.comparison_result FROM ari_viewer").update();
+        var readDenied = assertThrows(DataAccessException.class,
+                () -> viewer.sql("SELECT id FROM ari.comparison_result").query(Long.class).list());
+        assertPermissionDenied(readDenied);
+        var grants = new ClassPathResource("db/dashboard-grants.sql").getContentAsString(StandardCharsets.UTF_8);
+        administrator.sql(grants).update();
+        assertEquals(200, PackagedDashboard.request(client, path).statusCode());
+        var writeDenied = assertThrows(DataAccessException.class,
+                () -> viewer.sql("DELETE FROM ari.comparison_result WHERE false").update());
+        assertPermissionDenied(writeDenied);
+    }
+
+    private static void assertPermissionDenied(DataAccessException failure) {
+        var cause = assertInstanceOf(SQLException.class, NestedExceptionUtils.getMostSpecificCause(failure));
+        assertEquals("42501", cause.getSQLState());
+    }
+
+    private static JdbcClient jdbc(String role, String credentialKey) {
+        return JdbcClient.create(new DriverManagerDataSource(DATABASE, role, required(credentialKey)));
     }
 
     private static void verifyMembershipConstraint(JsonNode report, JsonNode theme) {
