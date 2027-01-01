@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ARI Analysis Results</title>
+    <link rel="stylesheet" href="/dashboard.css">
+    <script src="/dashboard.js" defer></script>
+</head>
+<body>
+    <main>
+        <header>
+            <div>
+                <h1>Analysis results</h1>
+                <p>Synthetic review data · Local, read-only dashboard</p>
+            </div>
+            <form action="/" method="get">
+                <label for="result-id">Stored result ID</label>
+                <div class="lookup">
+                    <input id="result-id" name="id" inputmode="numeric" pattern="[1-9]\d{0,18}" maxlength="19" required>
+                    <button>Open result</button>
+                </div>
+            </form>
+        </header>
+        <p id="status" role="status">Enter the result ID printed by the analysis command.</p>
+        <div id="result" hidden>
+            <section aria-labelledby="coverage-heading">
+                <h2 id="coverage-heading">Coverage and precheck</h2>
+                <dl id="metrics" class="metrics"></dl>
+                <dl id="coverage"></dl>
+            </section>
+            <div class="panels">
+                <section aria-labelledby="evidence-heading">
+                    <h2 id="evidence-heading">Evidence and hypotheses</h2>
+                    <div id="evidence"></div>
+                </section>
+                <section aria-labelledby="run-heading">
+                    <h2 id="run-heading">Run details and cost</h2>
+                    <dl id="run"></dl>
+                </section>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

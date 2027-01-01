@@ -18,6 +18,7 @@ class AriApplicationTest {
         String help = log.messages();
         assertTrue(help.contains("Usage:"));
         assertTrue(help.contains("migrate"));
+        assertTrue(help.contains("dashboard"));
     }
 
     @Test

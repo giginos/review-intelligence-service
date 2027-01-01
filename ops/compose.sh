@@ -74,6 +74,9 @@ case "$action" in
         start_postgres
         if [ "$#" -eq 1 ] && [ "$1" = migrate ]; then
             compose run --build --no-deps --rm -e ARI_MIGRATION_URL -e ARI_MIGRATION_PASSWORD service "$@"
+        elif [ "$#" -eq 1 ] && [ "$1" = dashboard ]; then
+            compose run -T --build --no-deps --rm --publish 127.0.0.1:8080:8080 \
+                -e ARI_DATABASE_URL -e ARI_DASHBOARD_PASSWORD service dashboard --container
         elif [ "$#" -eq 2 ] && [ "$1" = import ]; then
             input_file="$2"
             case "$input_file" in
@@ -105,13 +108,14 @@ case "$action" in
         start_postgres
         ARI_TEST_MIGRATOR_PASS=$(openssl rand -hex 32)
         ARI_TEST_APP_PASS=$(openssl rand -hex 32)
-        export ARI_TEST_MIGRATOR_PASS ARI_TEST_APP_PASS
-        compose exec -T -e ARI_TEST_MIGRATOR_PASS -e ARI_TEST_APP_PASS postgres sh -ec '
+        ARI_TEST_VIEWER_PASS=$(openssl rand -hex 32)
+        export ARI_TEST_MIGRATOR_PASS ARI_TEST_APP_PASS ARI_TEST_VIEWER_PASS
+        compose exec -T -e ARI_TEST_MIGRATOR_PASS -e ARI_TEST_APP_PASS -e ARI_TEST_VIEWER_PASS postgres sh -ec '
             PGPASSWORD=$(cat "$POSTGRES_PASSWORD_FILE")
             export PGPASSWORD
             exec psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -w -v ON_ERROR_STOP=1
         ' < "$root/ops/test-db-roles.sql"
-        compose run --build --no-deps --rm -e ARI_TEST_MIGRATOR_PASS -e ARI_TEST_APP_PASS tests
+        compose run --build --no-deps --rm -e ARI_TEST_MIGRATOR_PASS -e ARI_TEST_APP_PASS -e ARI_TEST_VIEWER_PASS tests
         ;;
     stop) compose down ;;
     status) compose ps --all ;;

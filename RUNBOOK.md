@@ -17,7 +17,7 @@ make stop
 
 `make run` creates the local database credential on first use, starts PostgreSQL, waits for it to be healthy, builds the executable JAR image, and runs the CLI. With no command it prints CLI help and exits. PostgreSQL stays available in the background.
 
-Use `make run ARGS=--help` to pass CLI arguments. Compose does not publish an application or database port. `make status` shows the local project containers, `make logs` shows recent PostgreSQL logs, and `make stop` removes local containers and the project network while preserving database data in its named volume.
+Use `make run ARGS=--help` to pass CLI arguments. Compose keeps the database port private. The explicit `dashboard` command publishes the UI on host loopback. `make status` shows the local project containers, `make logs` shows recent PostgreSQL logs, and `make stop` removes local containers and the project network while preserving database data in its named volume.
 
 The generated database credential lives under the ignored `.ari-local/` directory. The Make workflow passes it to Compose for the duration of the relevant command. PostgreSQL receives it as a file in `/run/secrets`. Keep the local directory private and retain the credential alongside its database volume. The CLI container does not receive the database owner credential.
 
@@ -82,6 +82,30 @@ sh ops/compose.sh run result 17
 ```
 
 Use the result ID returned by analysis with `result`. The report lists coverage, evidence IDs, hypotheses, KPIs, validation actions and limitations. Reopening reads PostgreSQL without rerunning analysis. Equivalent `analyze` calls reuse a compatible completed result. Use `analyze-fresh` for a deliberate recomputation. Both analysis commands return 0 for completed or empty results, 3 for blocked eligibility, 2 for invalid input or an unavailable snapshot, and 1 for an adapter or database failure. `result` returns 0 for any available stored outcome, including blocked or failed runs, and 2 for invalid input or an unavailable result ID. [FC-007](specs/functional-constraints/README.md#fc-007-stored-results-and-artifact-reuse)
+
+## View stored results in the dashboard
+
+After migrating, provision the viewer once in the same administrator session described above.
+
+```sql
+CREATE ROLE ari_viewer LOGIN;
+\password ari_viewer
+GRANT USAGE ON SCHEMA ari TO ari_viewer;
+```
+
+Apply the restricted [viewer grants](src/main/resources/db/dashboard-grants.sql) as the database administrator.
+
+```sh
+docker exec -i <postgres-container> psql -U ari_owner -d ari -v ON_ERROR_STOP=1 < src/main/resources/db/dashboard-grants.sql
+```
+
+Set `ARI_DATABASE_URL` and inject `ARI_DASHBOARD_PASSWORD` through private local configuration. Start the dashboard in the foreground.
+
+```sh
+make run ARGS=dashboard
+```
+
+Open `http://127.0.0.1:8080/` and enter the result ID printed by analysis. The viewer reads stored results and evidence after restart using its own read-only database role. Use Docker Engine 28 or newer for host loopback publishing. When running the JAR directly, `dashboard` binds the process to loopback. In Compose, Docker handles the loopback publication to the dashboard container. [AC-07](specs/delivery-plan.md#proposed-pr-stack)
 
 ## Revoke synthetic evidence
 

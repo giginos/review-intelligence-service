@@ -2,6 +2,7 @@ package de.aikanet.reviews;
 
 import java.util.logging.Logger;
 
+import de.aikanet.reviews.dashboard.DashboardCommand;
 import de.aikanet.reviews.extraction.ExtractionCommand;
 import de.aikanet.reviews.importing.ImportCommand;
 import de.aikanet.reviews.importing.MigrationCommand;
@@ -23,6 +24,9 @@ public class AriApplication {
     static int run(String[] args, Logger logger) {
         if (args.length == 0) {
             return showHelp(logger);
+        }
+        if ("dashboard".equals(args[0])) {
+            return DashboardCommand.run(args, System::getenv, logger);
         }
         return command(args, logger);
     }
@@ -86,6 +90,7 @@ public class AriApplication {
         logger.info("  analyze SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Run and store standalone synthetic analysis.");
         logger.info("  analyze-fresh SNAPSHOT_ID AS_OF_DATE [MINIMUM]  Recompute for evaluation.");
         logger.info("  result RESULT_ID  Reopen a stored analysis result.");
+        logger.info("  dashboard  Serve stored results on http://127.0.0.1:8080.");
         logger.info("  revoke review SOURCE_REVIEW_ID  Remove a synthetic review and dependent results.");
         logger.info("  revoke snapshot SNAPSHOT_ID  Remove the snapshot's synthetic reviews and dependent results.");
         return 0;
