@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import de.aikanet.reviews.importing.SnapshotCatalog.ComparisonSnapshot;
@@ -61,7 +62,26 @@ final class ComparisonPolicy {
         if (!expectedSource(target) || !expectedSource(comparator)) {
             return "MISMATCHED_SOURCE";
         }
+        if (!expectedLanguage(target) || !expectedLanguage(comparator)) {
+            return "MISMATCHED_LANGUAGE";
+        }
+        return membershipTypeProblem(target, comparator);
+    }
+
+    private static String membershipTypeProblem(ComparisonSnapshot target, ComparisonSnapshot comparator) {
+        if (!expectedReviewType(target) || !expectedReviewType(comparator)) {
+            return "MISMATCHED_REVIEW_TYPE";
+        }
         return attributed(target) && attributed(comparator) ? null : "MISMATCHED_ATTRIBUTION";
+    }
+
+    private static boolean expectedLanguage(ComparisonSnapshot snapshot) {
+        return snapshot.data().reviews().stream().allMatch(review -> snapshot.scope().language().equals(review.language()));
+    }
+
+    private static boolean expectedReviewType(ComparisonSnapshot snapshot) {
+        return snapshot.data().reviews().stream()
+                .allMatch(review -> snapshot.scope().reviewType().equals(review.reviewType()));
     }
 
     private static void verifyCounts(ComparisonSnapshot snapshot) {
@@ -80,9 +100,8 @@ final class ComparisonPolicy {
     }
 
     private static boolean attributed(ComparisonSnapshot snapshot) {
-        var scope = snapshot.scope();
-        return snapshot.data().reviews().stream().allMatch(review -> scope.companyId().equals(review.companyId())
-                && scope.reviewType().equals(review.reviewType()));
+        return snapshot.data().reviews().stream()
+                .allMatch(review -> snapshot.scope().companyId().equals(review.companyId()));
     }
 
     private static Window sharedWindow(ComparisonSnapshot target, ComparisonSnapshot comparator, LocalDate asOf) {
@@ -103,12 +122,25 @@ final class ComparisonPolicy {
     private static Slice slice(ComparisonSnapshot snapshot, CheckInput input, Window window, boolean dateGateRan) {
         var data = snapshot.data();
         var selected = window == null ? List.<Review>of() : data.reviews().stream().filter(window::includes).toList();
-        Map<String, Integer> ages = data.reviews().stream().collect(Collectors.groupingBy(
-                review -> ReviewAge.bucket(review.publishedOn(), input.asOfDate()), Collectors.summingInt(_ -> 1)));
+        Map<String, Integer> ages = snapshot.recognized()
+                ? counts(data.reviews(), review -> ReviewAge.bucket(review.publishedOn(), input.asOfDate())) : null;
         var counts = new ComparisonReport.Cohort(Long.toString(data.id()), snapshot.scope(), data.rawCount(),
                 data.eligibleCount(), dateGateRan ? data.eligibleCount() - selected.size() : null, selected.size(),
-                Math.max(0, input.minimum() - selected.size()), data.exclusions(), ages);
+                Math.max(0, input.minimum() - selected.size()), data.exclusions(), ages, distribution(snapshot));
         return new Slice(counts, selected);
+    }
+
+    private static ComparisonReport.Distribution distribution(ComparisonSnapshot snapshot) {
+        if (!snapshot.recognized()) {
+            return null;
+        }
+        var reviews = snapshot.data().reviews();
+        return new ComparisonReport.Distribution(counts(reviews, Review::sourceId), counts(reviews, Review::companyId),
+                counts(reviews, Review::reviewType));
+    }
+
+    private static Map<String, Integer> counts(List<Review> reviews, Function<Review, String> dimension) {
+        return reviews.stream().collect(Collectors.groupingBy(dimension, Collectors.summingInt(_ -> 1)));
     }
 
     private static String periodProblem(Window window, Slice target, Slice comparator) {

@@ -131,6 +131,8 @@ sh ops/compose.sh run revoke snapshot 42
 
 Affected snapshots, pre-checks and results become unavailable. Stale input using a revoked synthetic identity reports `REVOKED_ID`. Revocation returns 0 on success, 2 for invalid input or missing evidence, 75 for a retryable database conflict, and 1 for an operational failure. [FC-009](specs/functional-constraints/README.md#fc-009-evidence-updates-and-invalidation)
 
+For a legacy synthetic snapshot with misattributed members, `make run ARGS='revoke invalid-snapshot 42'` removes the snapshot and its dependent results while retaining the review records. Use the existing review command to revoke an individual review by its source ID.
+
 ## Integration tests in Docker
 
 ```sh

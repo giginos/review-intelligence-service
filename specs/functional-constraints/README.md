@@ -70,6 +70,8 @@ Handle review edits, removals and rights changes. Invalidate affected snapshots,
 
 For the synthetic POC, `revoke review SOURCE_REVIEW_ID` removes one stored review by its synthetic import key. `revoke snapshot SNAPSHOT_ID` removes all stored review records in that snapshot, including records shared with other snapshots. Both operations remove every affected snapshot, its pre-checks and its results, including stored excerpts and reuse entries, in one database transaction. A revoked or unknown snapshot or result is unavailable by ID. Preserve unrelated reviews and snapshots. A failed operation leaves all prior data intact. Retain only a SHA-256 key derived from the canonical synthetic source review ID to reject stale re-imports as `REVOKED_ID`. This retention is scoped to the bundled synthetic source, with real provider revocation and retention policy pending under [PRIV-003](../non-functional-constraints/privacy.md). See [ADR 003](../../docs/adr/003-synthetic-artifact-lifecycle.md).
 
+An inconsistent legacy synthetic snapshot cannot safely identify which cohort's reviews to revoke. `revoke invalid-snapshot SNAPSHOT_ID` explicitly invalidates only such a snapshot and its dependent results. It retains all source review records and creates no review revocation keys. A correctly attributed or out-of-scope snapshot is ineligible for this command.
+
 ## FC-010 Analysis pre-check
 
 1. Select the snapshot and requested analysis mode. Count unique reviews in scope after normalization, deduplication and exclusion of star-only, empty, unusable and unassignable records.

@@ -5,14 +5,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -24,10 +22,13 @@ public record PackagedDashboard(Process process) implements AutoCloseable {
 
     public static final URI ADDRESS = URI.create("http://127.0.0.1:8080");
 
-    public static void grantViewer(String database, String migrationCredential) throws IOException {
+    public static void grantStandaloneViewer(String database, String migrationCredential) {
         var dataSource = new DriverManagerDataSource(database, "ari_migrator", migrationCredential);
-        var grants = new ClassPathResource("db/dashboard-grants.sql").getContentAsString(StandardCharsets.UTF_8);
-        JdbcClient.create(dataSource).sql(grants).update();
+        // Give the existing viewer only its V6 grants. V7 must grant access to comparisons.
+        JdbcClient.create(dataSource).sql("""
+                GRANT SELECT ON ari.flyway_schema_history, ari.analysis_result, ari.analysis_group,
+                    ari.analysis_evidence TO ari_viewer
+                """).update();
     }
 
     public static PackagedDashboard start(Path directory, HttpClient client, Map<String, String> environment)

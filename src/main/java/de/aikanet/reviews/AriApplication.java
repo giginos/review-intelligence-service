@@ -102,6 +102,7 @@ public class AriApplication {
         logger.info("  dashboard  Serve stored results on http://127.0.0.1:8080.");
         logger.info("  revoke review SOURCE_REVIEW_ID  Remove a synthetic review and dependent results.");
         logger.info("  revoke snapshot SNAPSHOT_ID  Remove the snapshot's synthetic reviews and dependent results.");
+        logger.info("  revoke invalid-snapshot SNAPSHOT_ID  Invalidate a misattributed snapshot and keep review records.");
         return 0;
     }
 

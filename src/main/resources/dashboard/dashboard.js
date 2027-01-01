@@ -86,11 +86,17 @@ function showCohort(panel, anchor, label, cohort) {
         'Outside common period': cohort.outsidePeriod ?? 'Unavailable',
         'Shortfall': cohort.shortfall,
         'Import exclusions': describeCounts(cohort.exclusions),
-        'Retained review ages': describeCounts(cohort.ages)
+        'Retained review ages': describeCounts(cohort.ages),
+        'Retained sources': describeCounts(cohort.distribution?.sources),
+        'Retained companies': describeCounts(cohort.distribution?.companies),
+        'Retained review types': describeCounts(cohort.distribution?.reviewTypes)
     });
 }
 
 function describeCounts(counts) {
+    if (!counts) {
+        return 'Unavailable';
+    }
     return Object.entries(counts).sort(([left], [right]) => left.localeCompare(right))
         .map(([key, count]) => `${key}: ${count}`).join(' · ') || 'None';
 }

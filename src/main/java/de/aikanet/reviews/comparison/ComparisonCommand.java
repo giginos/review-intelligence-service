@@ -2,6 +2,7 @@ package de.aikanet.reviews.comparison;
 
 import java.time.DateTimeException;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -98,7 +99,18 @@ public final class ComparisonCommand {
                 role, scope.companyId(), cohort.snapshotId(), Objects.toString(scope.sourceId(), "mixed or unavailable"),
                 scope.reviewType(), scope.language(), cohort.raw(), cohort.retained(),
                 Objects.toString(cohort.outsidePeriod(), "unavailable"), cohort.eligible(), cohort.shortfall()));
-        logger.info("Import exclusions=" + new TreeMap<>(cohort.exclusions()) + " ages=" + new TreeMap<>(cohort.ages()));
+        logger.info("Import exclusions=" + counts(cohort.exclusions()) + " ages=" + counts(cohort.ages()));
+        var distribution = cohort.distribution();
+        if (distribution == null) {
+            logger.info("Retained source, company and review-type distributions unavailable.");
+            return;
+        }
+        logger.info("Retained sources=" + counts(distribution.sources()) + " companies=" + counts(distribution.companies())
+                + " review-types=" + counts(distribution.reviewTypes()));
+    }
+
+    private static String counts(Map<String, Integer> counts) {
+        return counts == null ? "unavailable" : new TreeMap<>(counts).toString();
     }
 
     private static void writeTheme(ComparisonReport.Theme theme, Logger logger) {

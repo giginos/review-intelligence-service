@@ -90,7 +90,7 @@ class ComparisonIT {
     }
 
     private static void verifyDashboardAndRevocation(Path temp, String comparison, String standalone) throws Exception {
-        PackagedDashboard.grantViewer(DATABASE, required("ARI_TEST_MIGRATOR_PASS"));
+        PackagedDashboard.grantStandaloneViewer(DATABASE, required("ARI_TEST_MIGRATOR_PASS"));
         var viewer = Map.of("ARI_DATABASE_URL", DATABASE, "ARI_DASHBOARD_PASSWORD", required("ARI_TEST_VIEWER_PASS"));
         try (var client = HttpClient.newHttpClient(); var _ = PackagedDashboard.start(temp, client, viewer)) {
             String path = "/api/comparisons/" + comparison;
@@ -100,9 +100,13 @@ class ComparisonIT {
             var report = JSON.readTree(result.body()).path("report");
             var theme = report.path("themes").get(0);
             assertEquals(500, report.path("comparator").path("eligible").intValue());
+            assertEquals(500, report.path("comparator").path("distribution").path("sources")
+                    .path("synthetic-store").intValue());
             assertEquals(2, theme.path("target").path("matched").intValue());
             assertTrue(theme.path("target").path("evidence").get(0).path("supportingRequest").asBoolean());
             verifyMembershipConstraint(report, theme);
+            assertEquals(2, run(temp, "revoke", "invalid-snapshot", report.path("comparator")
+                    .path("snapshotId").stringValue()).exitCode());
             assertEquals(0, run(temp, "revoke", "review", "p9-comparator-0").exitCode());
             assertEquals(404, PackagedDashboard.request(client, path).statusCode());
             assertEquals(2, run(temp, "comparison", comparison).exitCode());

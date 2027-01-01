@@ -21,7 +21,7 @@ public class SnapshotCatalog {
     public Optional<SnapshotEvidence> find(long id) {
         return snapshots.findById(id).map(snapshot -> {
             requireSyntheticScope(snapshot);
-            return evidence(snapshot);
+            return evidence(snapshot, true);
         });
     }
 
@@ -46,19 +46,25 @@ public class SnapshotCatalog {
         return List.copyOf(retained);
     }
 
-    private SnapshotEvidence evidence(DatasetSnapshot snapshot) {
+    private SnapshotEvidence evidence(DatasetSnapshot snapshot, boolean standalone) {
         var ids = snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId).toList();
         if (ids.size() != snapshot.eligibleCount()) {
             throw new IllegalStateException("Inconsistent snapshot membership.");
         }
-        var retained = ids.isEmpty() ? List.<SnapshotEvidence.Review>of()
-                : reviews.findAllByIdInAndLanguage(ids, snapshot.language());
+        var retained = members(snapshot, ids, standalone);
         return new SnapshotEvidence(snapshot.id(), snapshot.rawCount(), snapshot.eligibleCount(), exclusions(snapshot), retained);
+    }
+
+    private List<SnapshotEvidence.Review> members(DatasetSnapshot snapshot, List<Long> ids, boolean standalone) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return standalone ? reviews.findAllByIdInAndLanguage(ids, snapshot.language()) : reviews.findAllByIdIn(ids);
     }
 
     private ComparisonSnapshot comparisonSnapshot(DatasetSnapshot snapshot) {
         boolean recognized = inSyntheticScope(snapshot);
-        var data = recognized ? evidence(snapshot) : new SnapshotEvidence(snapshot.id(), snapshot.rawCount(),
+        var data = recognized ? evidence(snapshot, false) : new SnapshotEvidence(snapshot.id(), snapshot.rawCount(),
                 snapshot.eligibleCount(), exclusions(snapshot), List.of());
         String source = recognized ? comparisonSource(data.reviews()) : null;
         var scope = new SnapshotEvidence.Scope(source, snapshot.companyId(), snapshot.reviewType(), snapshot.language());

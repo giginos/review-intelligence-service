@@ -24,7 +24,10 @@ public record ComparisonReport(Status status, String reason, int minimum, String
     }
 
     public record Cohort(String snapshotId, Scope scope, int raw, int retained, Integer outsidePeriod, int eligible,
-                         int shortfall, Map<String, Integer> exclusions, Map<String, Integer> ages) {
+                         int shortfall, Map<String, Integer> exclusions, Map<String, Integer> ages, Distribution distribution) {
+    }
+
+    public record Distribution(Map<String, Integer> sources, Map<String, Integer> companies, Map<String, Integer> reviewTypes) {
     }
 
     public record Theme(String name, Side target, Side comparator, Candidate hypothesis) {

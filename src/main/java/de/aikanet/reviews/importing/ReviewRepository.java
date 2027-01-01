@@ -13,5 +13,7 @@ interface ReviewRepository extends CrudRepository<StoredReview, Long> {
 
     List<SnapshotEvidence.Review> findAllByIdInAndLanguage(Collection<Long> ids, String language);
 
+    List<SnapshotEvidence.Review> findAllByIdIn(Collection<Long> ids);
+
     List<SnapshotEvidence.ReviewText> findTextByIdInOrderById(Collection<Long> ids);
 }

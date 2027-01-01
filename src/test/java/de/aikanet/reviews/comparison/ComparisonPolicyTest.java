@@ -72,7 +72,10 @@ class ComparisonPolicyTest {
         var otherSource = new Scope("different-source", "fictitious-comparator", "merchant", "en");
         assertEquals("MISMATCHED_SOURCE", reasonWithScope(target, comparator, otherSource));
         var unrecognized = new ComparisonSnapshot(comparator.scope(), comparator.data(), false);
-        assertEquals("UNSUPPORTED_SYNTHETIC_SCOPE", ComparisonPolicy.assess(INPUT, target, unrecognized).reason());
+        var unsupported = ComparisonPolicy.assess(INPUT, target, unrecognized);
+        assertEquals("UNSUPPORTED_SYNTHETIC_SCOPE", unsupported.reason());
+        assertNull(unsupported.comparator().counts().ages());
+        assertNull(unsupported.comparator().counts().distribution());
         var inconsistent = new SnapshotEvidence(2, 500, 500, Map.of(), List.of());
         assertThrows(IllegalStateException.class, () -> ComparisonPolicy.assess(INPUT, target,
                 new ComparisonSnapshot(comparator.scope(), inconsistent, true)));
@@ -82,12 +85,36 @@ class ComparisonPolicyTest {
     void identifiesTheSourceOfAnInconsistentMemberEvenWithTheConfiguredScope() {
         var target = snapshot(SyntheticCohort.TARGET, 500, DATE, DATE);
         var scope = SyntheticCohort.COMPARATOR.scope();
-        var wrongSource = new Review(1001, "different-source", scope.companyId(), scope.reviewType(), DATE);
+        var wrongSource = new Review(1001, "different-source", scope.companyId(), scope.reviewType(), scope.language(), DATE);
         var data = new SnapshotEvidence(2, 1, 1, Map.of(), List.of(wrongSource));
         var assessment = ComparisonPolicy.assess(INPUT, target, new ComparisonSnapshot(scope, data, true));
         assertEquals("MISMATCHED_SOURCE", assessment.reason());
         assertNull(assessment.target().counts().outsidePeriod());
         assertNull(assessment.comparator().counts().outsidePeriod());
+        assertEquals(Map.of("different-source", 1), assessment.comparator().counts().distribution().sources());
+    }
+
+    @Test
+    void reportsTheActualWrongLanguageWithoutDiscardingTheMember() {
+        var target = snapshot(SyntheticCohort.TARGET, 500, DATE, DATE);
+        var scope = SyntheticCohort.COMPARATOR.scope();
+        var wrongLanguage = new Review(1001, scope.sourceId(), scope.companyId(), scope.reviewType(), "de", DATE);
+        var data = new SnapshotEvidence(2, 1, 1, Map.of(), List.of(wrongLanguage));
+        var assessment = ComparisonPolicy.assess(INPUT, target, new ComparisonSnapshot(scope, data, true));
+        assertEquals("MISMATCHED_LANGUAGE", assessment.reason());
+        assertEquals(1, assessment.comparator().counts().retained());
+        assertEquals(Map.of("DAYS_0_30", 1), assessment.comparator().counts().ages());
+    }
+
+    @Test
+    void identifiesTheReviewTypeOfAnInconsistentMember() {
+        var target = snapshot(SyntheticCohort.TARGET, 500, DATE, DATE);
+        var scope = SyntheticCohort.COMPARATOR.scope();
+        var wrongType = new Review(1001, scope.sourceId(), scope.companyId(), "product", scope.language(), DATE);
+        var data = new SnapshotEvidence(2, 1, 1, Map.of(), List.of(wrongType));
+        var assessment = ComparisonPolicy.assess(INPUT, target, new ComparisonSnapshot(scope, data, true));
+        assertEquals("MISMATCHED_REVIEW_TYPE", assessment.reason());
+        assertEquals(Map.of("product", 1), assessment.comparator().counts().distribution().reviewTypes());
     }
 
     private static String reasonWithScope(ComparisonSnapshot target, ComparisonSnapshot comparator, Scope scope) {
@@ -98,7 +125,7 @@ class ComparisonPolicyTest {
         var scope = cohort.scope();
         long offset = cohort == SyntheticCohort.TARGET ? 0 : 1000;
         var members = LongStream.rangeClosed(1, size).mapToObj(index -> new Review(index + offset,
-                scope.sourceId(), scope.companyId(), scope.reviewType(), index == 1 ? first : main)).toList();
+                scope.sourceId(), scope.companyId(), scope.reviewType(), scope.language(), index == 1 ? first : main)).toList();
         var data = new SnapshotEvidence(1 + cohort.ordinal(), size + 1, size, Map.of("EMPTY_TEXT", 1), members);
         return new ComparisonSnapshot(scope, data, true);
     }

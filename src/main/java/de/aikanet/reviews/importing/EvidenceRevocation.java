@@ -44,6 +44,15 @@ public class EvidenceRevocation {
                 .map(this::revoke).orElse(false);
     }
 
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public boolean invalidateMisattributedSnapshot(long id) {
+        if (!aggregates.existsById(id, MisattributedSnapshot.class)) {
+            return false;
+        }
+        aggregates.deleteById(id, MisattributedSnapshot.class);
+        return true;
+    }
+
     private boolean revoke(DatasetSnapshot snapshot) {
         if (!snapshot.reviews().isEmpty()) {
             var ids = snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId).sorted().toList();
@@ -69,5 +78,9 @@ public class EvidenceRevocation {
 
     @Table(name = "empty_synthetic_snapshot", schema = "ari")
     record EmptySnapshot(@Id Long id) {
+    }
+
+    @Table(name = "misattributed_synthetic_snapshot", schema = "ari")
+    record MisattributedSnapshot(@Id Long id) {
     }
 }
