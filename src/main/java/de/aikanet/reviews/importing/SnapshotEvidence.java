@@ -7,6 +7,14 @@ import java.util.Map;
 public record SnapshotEvidence(long id, int rawCount, int eligibleCount, Map<String, Integer> exclusions,
                                List<Review> reviews) {
 
+    public static Scope syntheticScope() {
+        return new Scope(ReviewNormalization.SOURCE, ReviewNormalization.COMPANY, ReviewNormalization.TYPE,
+                ReviewNormalization.LANGUAGE);
+    }
+
+    public record Scope(String sourceId, String companyId, String reviewType, String language) {
+    }
+
     public record Review(long id, String sourceId, String companyId, String reviewType, LocalDate publishedOn) {
 
         public boolean inSyntheticScope() {

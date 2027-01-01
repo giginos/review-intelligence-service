@@ -19,7 +19,7 @@ secret_available = secret.is_file() and os.environ.get("ARI_DB_PASS") == secret.
 import_input = sys.stdin.buffer.read().hex() if args[-2:] == ["import", "-"] else None
 with open(os.environ["ARI_DOCKER_TEST_LOG"], "a") as log:
     log.write(json.dumps([args, str(secret), secret_available, import_input]) + "\n")
-if "run" in args and any(command in args for command in ("tests", "precheck", "extract")):
+if "run" in args and any(command in args for command in ("tests", "precheck", "extract", "analyze", "result")):
     sys.exit(int(os.environ.get("ARI_DOCKER_TEST_EXIT", "0")))
 """
 
@@ -110,9 +110,9 @@ class DockerWorkflowTest(unittest.TestCase):
     def test_snapshot_commands_pass_only_application_env_names_and_keep_the_exit_code(self):
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", ARI_DOCKER_TEST_LOG=str(self.trace),
                    ARI_DOCKER_TEST_EXIT="3")
-        for command in ("precheck", "extract"):
+        for command in ("precheck", "extract", "analyze", "result"):
             with self.subTest(command=command):
-                arguments = [command, "42", "2026-12-30", "600"]
+                arguments = [command, "42"] if command == "result" else [command, "42", "2026-12-30", "600"]
                 result = subprocess.run(["sh", "ops/compose.sh", "run", *arguments], cwd=self.root,
                                         env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
                 self.assertEqual(3, result.returncode, result.stderr)
