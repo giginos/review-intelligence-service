@@ -38,15 +38,17 @@ CREATE TABLE ari.revoked_review (
 );
 
 CREATE FUNCTION ari.revoke_synthetic_review() RETURNS trigger
-    LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    IF OLD.source_id <> 'synthetic-store' THEN
+    IF OLD.source_id <> 'synthetic-store' OR OLD.company_id <> 'fictitious-target'
+        OR OLD.review_type <> 'merchant' OR OLD.language <> 'en' THEN
         RAISE EXCEPTION 'Only synthetic reviews may be revoked';
     END IF;
     INSERT INTO ari.revoked_review(id)
         VALUES (encode(sha256(convert_to(OLD.source_review_id, 'UTF8')), 'hex'));
     DELETE FROM ari.dataset_snapshot
-        WHERE id IN (SELECT snapshot_id FROM ari.snapshot_review WHERE review_id = OLD.id);
+        WHERE company_id = OLD.company_id AND review_type = OLD.review_type AND language = OLD.language
+          AND id IN (SELECT snapshot_id FROM ari.snapshot_review WHERE review_id = OLD.id);
     RETURN OLD;
 END;
 $$;
@@ -55,5 +57,15 @@ CREATE TRIGGER revoke_synthetic_review
     BEFORE DELETE ON ari.review
     FOR EACH ROW EXECUTE FUNCTION ari.revoke_synthetic_review();
 
-GRANT SELECT, INSERT ON ari.revoked_review TO ari_app;
-GRANT DELETE ON ari.review, ari.dataset_snapshot TO ari_app;
+REVOKE ALL ON FUNCTION ari.revoke_synthetic_review() FROM PUBLIC;
+
+CREATE VIEW ari.empty_synthetic_snapshot AS
+    SELECT snapshot.id
+    FROM ari.dataset_snapshot AS snapshot
+    WHERE snapshot.eligible_count = 0 AND snapshot.company_id = 'fictitious-target'
+      AND snapshot.review_type = 'merchant' AND snapshot.language = 'en'
+      AND NOT EXISTS (SELECT 1 FROM ari.snapshot_review WHERE snapshot_id = snapshot.id);
+
+GRANT SELECT ON ari.revoked_review TO ari_app;
+GRANT DELETE ON ari.review TO ari_app;
+GRANT SELECT, DELETE ON ari.empty_synthetic_snapshot TO ari_app;

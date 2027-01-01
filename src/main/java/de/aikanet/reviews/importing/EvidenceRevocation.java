@@ -40,8 +40,7 @@ public class EvidenceRevocation {
     public boolean revokeSnapshot(long id) {
         return snapshots.findById(id).map(snapshot -> {
             if (snapshot.reviews().isEmpty()) {
-                // Root deletion uses database cascades without granting direct deletes on snapshot children.
-                aggregates.deleteById(id, SnapshotRoot.class);
+                aggregates.deleteById(id, EmptySnapshot.class);
             } else {
                 reviews.deleteAllById(snapshot.reviews().stream().map(DatasetSnapshot.SnapshotReview::reviewId)
                         .sorted().toList());
@@ -50,7 +49,7 @@ public class EvidenceRevocation {
         }).orElse(false);
     }
 
-    @Table(name = "dataset_snapshot", schema = "ari")
-    record SnapshotRoot(@Id Long id) {
+    @Table(name = "empty_synthetic_snapshot", schema = "ari")
+    record EmptySnapshot(@Id Long id) {
     }
 }

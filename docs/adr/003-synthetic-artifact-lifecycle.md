@@ -11,6 +11,8 @@ uses PostgreSQL cascades and a review-delete trigger to remove dependent snapsho
 results atomically. Spring Data performs the application reads and writes. The trigger retains a
 digest of the canonical synthetic record key so stale fixture files cannot reintroduce a revoked
 review. Import and revocation use serializable transactions for overlapping reads and writes.
-The application role receives the delete permissions required for the synthetic mutations.
+Only the migration-owned review-delete trigger can write revocation keys and cascade deletion of
+populated snapshots. The application role can delete review rows and has a narrowly scoped view for
+deleting empty synthetic snapshots. It can read revocation keys for import filtering.
 The profile handles only synthetic reviews. Real source permissions, edited reviews and external
 copies require separate policy and implementation.

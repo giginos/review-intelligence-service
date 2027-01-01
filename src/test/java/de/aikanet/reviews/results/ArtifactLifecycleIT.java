@@ -23,6 +23,7 @@ class ArtifactLifecycleIT {
     private static final String DATABASE = "jdbc:postgresql://postgres:5432/ari";
     private static final String SHARED = review("p6-a-shared", "We need packaging that is easier to open.");
     private static final String SURVIVOR = review("p6-z-survivor", "I appreciate the reliable delivery.");
+    private static final String EXTRA = review("p6-extra-member", "It should be easier to open.");
 
     @Test
     void reusesValidatedResultsAndKeepsColdRunsSeparate(@TempDir Path temp) throws Exception {
@@ -51,6 +52,7 @@ class ArtifactLifecycleIT {
         String combinedResult = analyze(temp, "analyze", combined);
         String sharedResult = analyze(temp, "analyze", shared);
         String survivorResult = analyze(temp, "analyze", survivor);
+        assertRevocationPrivileges();
 
         verifyRollback(temp, combined, combinedResult);
         revokeDuringReplay(temp);
@@ -63,10 +65,28 @@ class ArtifactLifecycleIT {
         assertEquals(0, replay.exitCode(), replay.log());
         assertTrue(replay.log().contains("raw=1 eligible=0"), replay.log());
         assertTrue(replay.log().contains("REVOKED_ID=1"), replay.log());
-        assertEquals(0, run(temp, "revoke", "snapshot", id("Snapshot", replay)).exitCode());
+        String empty = id("Snapshot", replay);
+        assertEquals(0, run(temp, "revoke", "snapshot", empty).exitCode());
+        assertEquals(2, run(temp, "revoke", "snapshot", empty).exitCode());
 
-        assertEquals(0, run(temp, "revoke", "snapshot", survivor).exitCode());
-        assertUnavailable(temp, survivor, survivorResult);
+        String bundle = importSnapshot(temp, SURVIVOR + "," + EXTRA);
+        String bundleResult = analyze(temp, "analyze", bundle);
+        assertEquals(0, run(temp, "revoke", "snapshot", bundle).exitCode());
+        assertEquals(2, run(temp, "result", survivorResult).exitCode());
+        assertUnavailable(temp, bundle, bundleResult);
+        var staleBundle = importBatch(temp, SURVIVOR + "," + EXTRA);
+        assertEquals(0, staleBundle.exitCode(), staleBundle.log());
+        assertTrue(staleBundle.log().contains("REVOKED_ID=2"), staleBundle.log());
+    }
+
+    private static void assertRevocationPrivileges() {
+        var app = JdbcClient.create(new DriverManagerDataSource(DATABASE, "ari_app", required("ARI_TEST_APP_PASS")));
+        boolean protectedWrites = app.sql("""
+                SELECT NOT has_table_privilege(current_user, 'ari.revoked_review', 'INSERT')
+                   AND NOT has_table_privilege(current_user, 'ari.dataset_snapshot', 'DELETE')
+                   AND NOT has_function_privilege(current_user, 'ari.revoke_synthetic_review()', 'EXECUTE')
+                """).query(Boolean.class).single();
+        assertTrue(protectedWrites);
     }
 
     private static void revokeDuringReplay(Path temp) throws Exception {
@@ -127,6 +147,7 @@ class ArtifactLifecycleIT {
     private static void assertUnavailable(Path temp, String snapshot, String result) throws Exception {
         assertEquals(2, run(temp, "result", result).exitCode());
         assertEquals(2, run(temp, "analyze", snapshot, "2026-12-30", "1").exitCode());
+        assertEquals(2, run(temp, "analyze-fresh", snapshot, "2026-12-30", "1").exitCode());
         assertEquals(2, run(temp, "precheck", snapshot, "2026-12-30", "1").exitCode());
         assertEquals(2, run(temp, "extract", snapshot, "2026-12-30", "1").exitCode());
     }
