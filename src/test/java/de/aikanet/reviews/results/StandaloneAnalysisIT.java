@@ -104,7 +104,8 @@ class StandaloneAnalysisIT {
     }
 
     private static Map<String, String> environment() {
-        return Map.of("ARI_DATABASE_URL", DATABASE, "ARI_APP_PASSWORD", required("ARI_TEST_APP_PASS"));
+        return Map.of("ARI_DATABASE_URL", DATABASE, "ARI_APP_PASSWORD", required("ARI_TEST_APP_PASS"),
+                "JDK_JAVA_OPTIONS", "-Duser.language=ar -Duser.country=EG");
     }
 
     private static void migrate(Path temp) throws Exception {

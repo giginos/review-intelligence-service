@@ -31,14 +31,20 @@ final class ReviewNormalization {
     private static final Pattern TEXT_DATE = Pattern.compile(
             "(?<![\\p{L}\\p{N}-])" + DATE.pattern() + "(?![\\p{L}\\p{N}-])");
     private static final String PARENTHESIZED_AREA = "\\(\\d{2,5}\\)";
+    private static final String DOMESTIC_AREA = "0\\d{2,4}";
     private static final Pattern PHONE_PREFIX = Pattern.compile(
-            "(?:\\+\\d{0,3}(?:\\h{1,3}(?:\\d{1,3}|" + PARENTHESIZED_AREA + "))?|"
-            + PARENTHESIZED_AREA + ")\\h{0,3}$");
-    private static final int PHONE_PREFIX_LOOKBACK = 17;
+            "(?:\\+|(?:\\+\\d{1,3}(?:[\\h./-]{1,3}(?:\\d{1,5}|" + PARENTHESIZED_AREA + "))?|"
+            + PARENTHESIZED_AREA + ")[\\h./-]{0,3}|"
+            + "(?<![\\p{L}\\p{N}])" + DOMESTIC_AREA + "[./]|"
+            + "(?i:\\b(?:call|contact|phone|tel(?:ephone)?)\\b)[\\h:.]{0,4}"
+            + DOMESTIC_AREA + "[\\h./-]{0,3})$");
+    private static final int PHONE_PREFIX_LOOKBACK = 24;
     private static final Pattern PHONE = Pattern.compile(
             "(?<![\\p{L}\\p{N}])(?:" + PARENTHESIZED_AREA + "[\\h./-]{0,2}\\d(?:[\\h./()-]{0,3}\\d){4,11}"
             + "|\\+?\\d(?:[\\h./()-]{0,3}\\d){6,14})"
             + "(?:\\h{0,3}(?i:ext\\.?|x|#)\\h{0,3}\\d{1,12})?(?![\\p{L}\\p{N}])");
+    private static final Pattern COMPLETE_PHONE_BEFORE_DATE = Pattern.compile(PHONE.pattern() + "[\\h./-]{0,3}$");
+    private static final int COMPLETE_PHONE_LOOKBACK = 96;
 
     private ReviewNormalization() {
     }
@@ -81,7 +87,7 @@ final class ReviewNormalization {
         var redacted = new StringBuilder(text.length());
         int start = 0;
         while (dates.find()) {
-            if (date(dates.group()) == null || followsPhonePrefix(text, dates.start())) {
+            if (date(dates.group()) == null || followsPhonePrefix(text, start, dates.start())) {
                 continue;
             }
             redacted.append(PHONE.matcher(text.substring(start, dates.start())).replaceAll("[•••]"));
@@ -91,8 +97,12 @@ final class ReviewNormalization {
         return redacted.append(PHONE.matcher(text.substring(start)).replaceAll("[•••]")).toString();
     }
 
-    private static boolean followsPhonePrefix(String text, int start) {
-        return PHONE_PREFIX.matcher(text).region(Math.max(0, start - PHONE_PREFIX_LOOKBACK), start).find();
+    private static boolean followsPhonePrefix(String text, int spanStart, int dateStart) {
+        return PHONE_PREFIX.matcher(text).region(Math.max(spanStart, dateStart - PHONE_PREFIX_LOOKBACK), dateStart)
+                .useTransparentBounds(true).find()
+                && !COMPLETE_PHONE_BEFORE_DATE.matcher(text)
+                        .region(Math.max(spanStart, dateStart - COMPLETE_PHONE_LOOKBACK), dateStart)
+                        .useTransparentBounds(true).find();
     }
 
     private static LocalDate date(String input) {

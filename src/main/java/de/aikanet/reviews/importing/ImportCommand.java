@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
@@ -37,10 +38,11 @@ public final class ImportCommand {
         }
         try {
             DatasetSnapshot snapshot = operation.store(url, credential, batch);
-            logger.info("Snapshot %d: raw=%d eligible=%d".formatted(snapshot.id(), snapshot.rawCount(),
-                    snapshot.eligibleCount()));
+            logger.info(String.format(Locale.ROOT, "Snapshot %d: raw=%d eligible=%d",
+                    snapshot.id(), snapshot.rawCount(), snapshot.eligibleCount()));
             snapshot.outcomes().stream().sorted(Comparator.comparing(DatasetSnapshot.ImportOutcome::reason))
-                    .forEach(outcome -> logger.info("%s=%d".formatted(outcome.reason(), outcome.recordCount())));
+                    .forEach(outcome -> logger.info(String.format(Locale.ROOT, "%s=%d",
+                            outcome.reason(), outcome.recordCount())));
             return 0;
         } catch (RuntimeException failure) {
             if (retryable(failure)) {

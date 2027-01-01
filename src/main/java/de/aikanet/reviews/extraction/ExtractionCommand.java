@@ -1,6 +1,7 @@
 package de.aikanet.reviews.extraction;
 
 import java.time.DateTimeException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
@@ -54,15 +55,17 @@ public final class ExtractionCommand {
 
     private static int writeResult(Extractor.Result result, long snapshotId, Logger logger) {
         if (result.shortfall() > 0) {
-            logger.info("Run %d: snapshot=%d status=BLOCKED shortfall=%d"
-                    .formatted(result.runId(), snapshotId, result.shortfall()));
+            logger.info(String.format(Locale.ROOT, "Run %d: snapshot=%d status=BLOCKED shortfall=%d",
+                    result.runId(), snapshotId, result.shortfall()));
             return 3;
         }
         var versions = Extractor.versions();
-        logger.info("Run %d: snapshot=%d status=EXTRACTED eligible=%d needs=%d adapter=%s schema=%d processing=%d"
-                .formatted(result.runId(), snapshotId, result.eligibleCount(), result.needs().size(),
-                        versions.adapter(), versions.schema(), versions.processing()));
-        result.needs().forEach(need -> logger.info("need review=%d theme=%s".formatted(need.reviewId(), need.theme())));
+        logger.info(String.format(Locale.ROOT,
+                "Run %d: snapshot=%d status=EXTRACTED eligible=%d needs=%d adapter=%s schema=%d processing=%d",
+                result.runId(), snapshotId, result.eligibleCount(), result.needs().size(),
+                versions.adapter(), versions.schema(), versions.processing()));
+        result.needs().forEach(need ->
+                logger.info(String.format(Locale.ROOT, "need review=%d theme=%s", need.reviewId(), need.theme())));
         return 0;
     }
 

@@ -28,7 +28,8 @@ class PrecheckIT {
         assertEquals(0, migration.exitCode(), migration.log());
         var environment = Map.of("ARI_DATABASE_URL", DATABASE,
                 "ARI_APP_PASSWORD", required("ARI_TEST_APP_PASS"),
-                "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner");
+                "SPRING_FLYWAY_ENABLED", "true", "SPRING_DATASOURCE_USERNAME", "ari_owner",
+                "JDK_JAVA_OPTIONS", "-Duser.language=ar -Duser.country=EG");
 
         String blockedId = importReviews(temp, environment, 499);
         var blocked = PackagedCli.run(temp, environment, "precheck", blockedId, "2026-12-30");

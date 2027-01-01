@@ -29,7 +29,11 @@ class ReviewNormalizationTest {
                 "555-0100", "+49 30 12345", "555-010-2048x123", "555-010-2048ext123",
                 "reader@[192.0.2.1]", "reader@[IPv6:2001:db8::1]", "0800-12-34-56", "0800-11-22-33",
                 "+49\u00a030\u00a012345", "+49\u202f30\u202f12345", "+1555-01-23", "+49 2026-01-23",
-                "+49 30 2026-01-23", "+49 (30) 2026-01-23", "(030) 2026-01-23"
+                "+49 30 2026-01-23", "+49 (30) 2026-01-23", "(030) 2026-01-23",
+                "030 2026-01-23", "030/2026-01-23", "030.2026-01-23",
+                "(030)/2026-01-23", "(030).2026-01-23", "+49/2026-01-23",
+                "+49/30/2026-01-23", "+49.30.2026-01-23", "+49-30 2026-01-23",
+                "+49 3641 2026-01-23", "+49 (3641) 2026-01-23"
         }) {
             var normalized = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", "Contact " + contact + ".", null, null));
             assertEquals("Contact [•••].", normalized.review().reviewText(), contact);
@@ -37,10 +41,36 @@ class ReviewNormalizationTest {
         var dated = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
                 "Packed on 2026-12-01. 555-0100", null, null));
         assertEquals("Packed on 2026-12-01. [•••]", dated.review().reviewText());
+        var order = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
+                "Order 030 2026-01-23.", null, null));
+        assertEquals("Order 030 2026-01-23.", order.review().reviewText());
         for (String telephone : new String[]{"555-0100", "(555) 010-2048", "+49 30 12345"}) {
             var beforeDate = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
                     "Contact " + telephone + " 2026-12-01.", null, null));
             assertEquals("Contact [•••] 2026-12-01.", beforeDate.review().reviewText(), telephone);
+        }
+    }
+
+    @Test
+    void preservesDatesAfterCompletePhonesAndUnrelatedPrefixLikeText() {
+        for (String telephone : new String[]{"555-0100", "555 0100", "+49 30 0100"}) {
+            var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
+                    "Call " + telephone + ".2026-01-23.", null, null));
+            assertEquals("Call [•••].2026-01-23.", review.review().reviewText(), telephone);
+        }
+        for (String prefix : new String[]{"Order 1030.", "Order REF030.", "Plus sign +. ", "Plus sign + "}) {
+            String text = prefix + "2026-01-23.";
+            var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en", text, null, null));
+            assertEquals(text, review.review().reviewText(), prefix);
+        }
+    }
+
+    @Test
+    void redactsAContactAfterAnUnrelatedStandaloneDate() {
+        for (String telephone : new String[]{"030/2026-01-23", "030.2026-01-23"}) {
+            var review = normalize(new InputReview("synthetic-store", "record", "2026-12-01", "en",
+                    "Delivered 2026-01-21. " + telephone + ".", null, null));
+            assertEquals("Delivered 2026-01-21. [•••].", review.review().reviewText(), telephone);
         }
     }
 

@@ -2,6 +2,7 @@ package de.aikanet.reviews.results;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -18,15 +19,14 @@ final class AnalysisReport {
         var scope = context.scope();
         var versions = context.versions();
         int analyzed = result.state() == StoredAnalysis.State.COMPLETED ? context.eligibleCount() : 0;
-        logger.info("Result %d: status=%s eligible=%d analyzed=%d matched=%d shortfall=%d"
-                .formatted(result.id(), status(result), context.eligibleCount(), analyzed,
-                        result.matchedCount(), context.shortfall()));
-        logger.info("Precheck %d: snapshot=%d minimum=%d as-of=%s mode=standalone company=%s type=%s language=%s source=%s"
-                .formatted(context.precheckRunId(), context.snapshotId(), context.minimum(), context.asOfDate(),
-                        scope.companyId(), scope.reviewType(), scope.language(), scope.sourceId()));
-        logger.info("adapter=%s schema=%d processing=%d grouping=%d external-charge=0"
-                .formatted(versions.adapter(), versions.schemaVersion(), versions.processingVersion(),
-                        versions.groupingVersion()));
+        logger.info(String.format(Locale.ROOT, "Result %d: status=%s eligible=%d analyzed=%d matched=%d shortfall=%d",
+                result.id(), status(result), context.eligibleCount(), analyzed, result.matchedCount(), context.shortfall()));
+        logger.info(String.format(Locale.ROOT,
+                "Precheck %d: snapshot=%d minimum=%d as-of=%s mode=standalone company=%s type=%s language=%s source=%s",
+                context.precheckRunId(), context.snapshotId(), context.minimum(), context.asOfDate(),
+                scope.companyId(), scope.reviewType(), scope.language(), scope.sourceId()));
+        logger.info(String.format(Locale.ROOT, "adapter=%s schema=%d processing=%d grouping=%d external-charge=0",
+                versions.adapter(), versions.schemaVersion(), versions.processingVersion(), versions.groupingVersion()));
         logger.info(context.limitations());
         switch (result.state()) {
             case COMPLETED -> writeGroups(result, references, logger);
@@ -75,8 +75,8 @@ final class AnalysisReport {
     private static void writeGroup(StoredAnalysis.Group group, References references, StoredAnalysis.Context context,
                                    Logger logger) {
         var ids = references.all().get(group.theme()).stream().sorted().toList();
-        logger.info("theme=%s supporting=%d denominator=%d reviews=%s"
-                .formatted(group.theme(), ids.size(), context.eligibleCount(), ids));
+        logger.info(String.format(Locale.ROOT, "theme=%s supporting=%d denominator=%d reviews=%s",
+                group.theme(), ids.size(), context.eligibleCount(), ids));
         var candidate = group.candidate();
         if (candidate != null) {
             logger.info("Hypothesis: " + candidate.hypothesis());
