@@ -35,3 +35,4 @@ pgpass.conf
 
 # Generated local Docker credentials and developer settings
 /.ari-local/
+.env

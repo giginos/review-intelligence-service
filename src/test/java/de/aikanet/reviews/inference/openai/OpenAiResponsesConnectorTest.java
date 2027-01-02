@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import de.aikanet.reviews.inference.InferenceConnector.Request;
 import de.aikanet.reviews.inference.InferenceConnector.Tokens;
@@ -67,6 +68,25 @@ class OpenAiResponsesConnectorTest {
         assertRejected(response(MODEL, "completed", "refusal"));
         assertRejected(response("other-2026-03-17", "completed", "output_text"));
         assertRejected("x".repeat(131_073));
+    }
+
+    @Test
+    void readsBilledUsageIndependentlyOfWhetherOutputCanBeUsed() {
+        var refusal = (ObjectNode) MAPPER.readTree(response(MODEL, "incomplete", "refusal"));
+        assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.generationUsage(refusal, MODEL));
+        refusal.put("service_tier", "priority");
+        assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.generationUsage(refusal, MODEL));
+        refusal.put("service_tier", "default");
+        assertEquals(new Tokens(30, 7), OpenAiResponsesConnector.generationUsage(refusal, MODEL));
+        assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.decode(refusal, MODEL));
+        assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.generationUsage(refusal, "other"));
+
+        assertEquals(30, OpenAiResponsesConnector.inputTokens(MAPPER.readTree("""
+                {"object":"response.input_tokens","input_tokens":30}
+                """)));
+        assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.inputTokens(MAPPER.readTree("""
+                {"object":"response.input_tokens","input_tokens":-1}
+                """)));
     }
 
     @Test
