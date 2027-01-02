@@ -50,7 +50,6 @@ class MeteredOpenAiIT {
     private static final String PRICE = "openai-gpt-5.4-mini-global-v1";
     private static final String DATASET_HASH = "a".repeat(64);
     private static final String REFERENCE_HASH = "b".repeat(64);
-    private static final String SYNTHETIC_CREDENTIAL = "synthetic-loopback";
     private static final JsonMapper JSON = new JsonMapper();
     private static final Request REQUEST = new Request("Use the evidence contract.", "{\"reviews\":[]}",
             JSON.createObjectNode().put("type", "object"), 768);
@@ -149,7 +148,7 @@ class MeteredOpenAiIT {
         var wire = new Wire(30);
         var release = new CountDownLatch(1);
         try (var app = openApp(); var stub = new ResponsesStub(exchange -> holdResponse(exchange, wire, release));
-             var transport = OpenAiTransport.loopback(stub.port(), Duration.ofSeconds(1), SYNTHETIC_CREDENTIAL)) {
+             var transport = OpenAiTransport.loopback(stub.port(), Duration.ofSeconds(1))) {
             var connector = new MeteredOpenAiConnector(transport, app.getBean(SpendLedger.class), afterTimeout, Method.STRUCTURED);
             try {
                 var failure = assertThrows(IllegalStateException.class, () -> connector.complete(REQUEST));
@@ -210,7 +209,7 @@ class MeteredOpenAiIT {
     }
 
     private static MeteredOpenAiConnector connect(ResponsesStub stub, SpendLedger ledger, Scope scope, Method method) {
-        return new MeteredOpenAiConnector(OpenAiTransport.loopback(stub.port(), Duration.ofSeconds(2), SYNTHETIC_CREDENTIAL),
+        return new MeteredOpenAiConnector(OpenAiTransport.loopback(stub.port(), Duration.ofSeconds(2)),
                 ledger, scope, method);
     }
 
@@ -273,7 +272,7 @@ class MeteredOpenAiIT {
         }
 
         private void respond(HttpExchange exchange) throws IOException {
-            assertEquals("Bearer " + SYNTHETIC_CREDENTIAL, exchange.getRequestHeaders().getFirst("Authorization"));
+            assertNull(exchange.getRequestHeaders().getFirst("Authorization"));
             var request = assertInstanceOf(ObjectNode.class, JSON.readTree(exchange.getRequestBody()));
             assertFalse(request.has("tools"));
             if ("/v1/responses/input_tokens".equals(exchange.getRequestURI().getPath())) {

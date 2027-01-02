@@ -1,7 +1,5 @@
 package de.aikanet.reviews.inference.openai;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +9,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
 
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -76,20 +71,6 @@ class OpenAiResponsesConnectorTest {
     }
 
     @Test
-    void loadsASeparateRuntimeCredentialAndRedactsInvalidInput(@TempDir Path temp) throws Exception {
-        var path = temp.resolve("runtime-secret");
-        var timeout = Duration.ofSeconds(1);
-        assertThrows(IllegalStateException.class, () -> OpenAiTransport.live(path, timeout));
-        Files.writeString(path, "synthetic-runtime-value\n");
-        try (var _ = OpenAiTransport.live(path, timeout)) {
-            assertTrue(Files.isRegularFile(path));
-        }
-        Files.writeString(path, "synthetic invalid value");
-        var failure = assertThrows(IllegalStateException.class, () -> OpenAiTransport.live(path, timeout));
-        assertEquals("Invalid OpenAI runtime credential.", failure.getMessage());
-    }
-
-    @Test
     void readsBilledUsageIndependentlyOfWhetherOutputCanBeUsed() {
         var refusal = (ObjectNode) MAPPER.readTree(response(MODEL, "incomplete", "refusal"));
         assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.generationUsage(refusal, MODEL));
@@ -106,47 +87,6 @@ class OpenAiResponsesConnectorTest {
         assertThrows(IllegalStateException.class, () -> OpenAiResponsesConnector.inputTokens(MAPPER.readTree("""
                 {"object":"response.input_tokens","input_tokens":-1}
                 """)));
-    }
-
-    @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
-    void refusesToReadACredentialWhileJvmDiagnosticsAreConfigured() {
-        assertDiagnosticsBlocked("jdk.httpclient.HttpClient.log", "headers");
-        assertDiagnosticsBlocked("javax.net.debug", "");
-    }
-
-    @Test
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
-    void checksJdkNetworkingDefaultsAndSystemOverride(@TempDir Path temp) throws Exception {
-        var networking = Files.writeString(temp.resolve("net.properties"), "jdk.httpclient.HttpClient.log=headers\n");
-        String property = "jdk.httpclient.HttpClient.log";
-        String original = System.clearProperty(property);
-        try {
-            assertTrue(OpenAiTransport.httpDiagnosticsEnabled(networking));
-            System.setProperty(property, "");
-            assertFalse(OpenAiTransport.httpDiagnosticsEnabled(networking));
-        } finally {
-            restoreProperty(property, original);
-        }
-    }
-
-    private static void assertDiagnosticsBlocked(String property, String value) {
-        String original = System.setProperty(property, value);
-        try {
-            var failure = assertThrows(IllegalStateException.class,
-                    () -> OpenAiTransport.live(null, Duration.ofSeconds(1)));
-            assertEquals("Disable JVM HTTP and TLS diagnostics before loading the OpenAI credential.", failure.getMessage());
-        } finally {
-            restoreProperty(property, original);
-        }
-    }
-
-    private static void restoreProperty(String property, String original) {
-        if (original == null) {
-            System.clearProperty(property);
-        } else {
-            System.setProperty(property, original);
-        }
     }
 
     @Test

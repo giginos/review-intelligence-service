@@ -34,7 +34,7 @@ public final class OpenAiResponsesConnector implements InferenceConnector, AutoC
 
     OpenAiResponsesConnector(int loopbackPort, String modelVersion, Duration timeout) {
         this.identity = snapshot(modelVersion);
-        this.transport = OpenAiTransport.loopback(loopbackPort, timeout, null);
+        this.transport = OpenAiTransport.loopback(loopbackPort, timeout);
     }
 
     @Override

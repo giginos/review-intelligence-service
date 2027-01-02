@@ -1,8 +1,5 @@
 package de.aikanet.reviews.inference.openai;
 
-import java.nio.file.Path;
-import java.time.Duration;
-
 import de.aikanet.reviews.inference.InferenceConnector;
 import de.aikanet.reviews.inference.budget.SpendLedger;
 import de.aikanet.reviews.inference.budget.SpendLedger.Method;
@@ -20,10 +17,6 @@ final class MeteredOpenAiConnector implements InferenceConnector, AutoCloseable 
         this.ledger = ledger;
         this.scope = scope;
         this.method = method;
-    }
-
-    static MeteredOpenAiConnector live(Path secretFile, SpendLedger ledger, Scope scope, Method method) {
-        return new MeteredOpenAiConnector(OpenAiTransport.live(secretFile, Duration.ofSeconds(60)), ledger, scope, method);
     }
 
     @Override
