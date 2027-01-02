@@ -59,7 +59,8 @@ class SpendLedgerTest {
         var fixture = new Fixture(authorization(1_000_000_000, PRICE, Instant.MAX));
         var ledger = fixture.ledger();
         long first = ledger.reserve(SCOPE, Method.BASELINE, 768);
-        ledger.settle(first, new Tokens(0, 0));
+        ledger.releaseUnsent(first);
+        assertEquals(List.of(new Charge(first, 0, 0, 0)), fixture.charges);
         assertThrows(IllegalStateException.class, () -> ledger.reserve(SCOPE, Method.BASELINE, 768));
         assertEquals(2, ledger.reserve(SCOPE, Method.STRUCTURED, 768));
         assertTrue(Method.BASELINE.acceptsInput(32_768));

@@ -14,9 +14,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpExchange;
 
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
@@ -133,6 +135,30 @@ class MeteredOpenAiIT {
     }
 
     @Test
+    void settlesCancellationAtEitherConfirmedPreDispatchHandoff() throws Exception {
+        var wire = new Wire(30);
+        try (var app = openApp(); var stub = new ResponsesStub(wire::respond)) {
+            var ledger = app.getBean(SpendLedger.class);
+            var beforeCount = authorize(PRICE, 1_000_000_000L);
+            assertCancelled(stub, interruptAfter(ledger, "reserve"), beforeCount);
+            assertEquals(0, wire.counts.get());
+
+            var beforeGeneration = authorize(PRICE, 1_000_000_000L);
+            assertCancelled(stub, interruptAfter(ledger, "isAuthorized"), beforeGeneration);
+            assertEquals(1, wire.counts.get());
+            assertEquals(0, wire.generations.get());
+            var aggregates = app.getBean(JdbcAggregateOperations.class);
+            assertCharge(aggregates, beforeCount, 0);
+            assertCharge(aggregates, beforeGeneration, 125);
+            try (var connector = connect(stub, ledger, beforeGeneration, Method.STRUCTURED)) {
+                assertEquals("{}", connector.complete(REQUEST).output());
+            }
+            assertEquals(2, wire.counts.get());
+            assertEquals(1, wire.generations.get());
+        }
+    }
+
+    @Test
     void serializesCompetingClaimsAndBlocksAmbiguousChargesAcrossRestart() throws Exception {
         var scope = authorize(PRICE, 1_000_000_000L);
         try (var app = openApp(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -201,6 +227,35 @@ class MeteredOpenAiIT {
         try (var connector = connect(stub, ledger, scope, Method.BASELINE)) {
             assertThrows(IllegalStateException.class, () -> connector.complete(REQUEST));
         }
+    }
+
+    private static SpendLedger interruptAfter(SpendLedger ledger, String method) {
+        var proxy = new ProxyFactory(ledger);
+        proxy.setProxyTargetClass(true);
+        proxy.addAdvice((MethodInterceptor) invocation -> {
+            var result = invocation.proceed();
+            if (method.equals(invocation.getMethod().getName())) {
+                Thread.currentThread().interrupt();
+            }
+            return result;
+        });
+        return (SpendLedger) proxy.getProxy();
+    }
+
+    private static void assertCancelled(ResponsesStub stub, SpendLedger ledger, Scope scope) {
+        try (var connector = connect(stub, ledger, scope, Method.STRUCTURED)) {
+            try {
+                assertThrows(OpenAiTransport.NotDispatched.class, () -> connector.complete(REQUEST));
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally {
+                Thread.interrupted();
+            }
+        }
+    }
+
+    private static void assertCharge(JdbcAggregateOperations aggregates, Scope scope, long expected) {
+        long id = reservationId(aggregates, scope);
+        assertEquals(new RecordedCharge(id, expected, 0, 0), aggregates.findById(id, RecordedCharge.class));
     }
 
     private static long reservationId(JdbcAggregateOperations aggregates, Scope scope) {

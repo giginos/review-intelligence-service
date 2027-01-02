@@ -68,6 +68,11 @@ public class SpendLedger {
                 .filter(authorization -> matches(scope, authorization)).isPresent();
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void releaseUnsent(long reservationId) {
+        aggregates.insert(new Charge(reservationId, 0, 0, 0));
+    }
+
     private Authorization authorized(Scope scope) {
         return authorizations.findById(scope.authorizationId()).filter(authorization -> matches(scope, authorization))
                 .orElseThrow(() -> new IllegalStateException("Evaluation authorization unavailable."));

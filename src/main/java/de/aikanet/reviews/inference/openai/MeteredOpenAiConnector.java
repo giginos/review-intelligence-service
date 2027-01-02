@@ -1,5 +1,7 @@
 package de.aikanet.reviews.inference.openai;
 
+import tools.jackson.databind.JsonNode;
+
 import de.aikanet.reviews.inference.InferenceConnector;
 import de.aikanet.reviews.inference.budget.SpendLedger;
 import de.aikanet.reviews.inference.budget.SpendLedger.Method;
@@ -31,7 +33,7 @@ final class MeteredOpenAiConnector implements InferenceConnector, AutoCloseable 
         }
         var payload = OpenAiResponsesConnector.prepare(request, identity().modelVersion());
         long reservation = ledger.reserve(scope, method, request.maxOutputTokens());
-        int inputTokens = OpenAiResponsesConnector.inputTokens(transport.post(OpenAiTransport.Operation.COUNT, payload.count()));
+        int inputTokens = OpenAiResponsesConnector.inputTokens(post(OpenAiTransport.Operation.COUNT, payload.count(), reservation));
         if (!method.acceptsInput(inputTokens)) {
             ledger.settle(reservation, new Tokens(0, 0));
             throw new IllegalStateException("Evaluation input exceeded its token limit.");
@@ -40,9 +42,34 @@ final class MeteredOpenAiConnector implements InferenceConnector, AutoCloseable 
             ledger.settle(reservation, new Tokens(0, 0));
             throw new IllegalStateException("Evaluation authorization unavailable.");
         }
-        var result = transport.post(OpenAiTransport.Operation.GENERATE, payload.generation());
+        var result = post(OpenAiTransport.Operation.GENERATE, payload.generation(), reservation);
         ledger.settle(reservation, OpenAiResponsesConnector.generationUsage(result, identity().modelVersion()));
         return OpenAiResponsesConnector.decode(result, identity().modelVersion());
+    }
+
+    private JsonNode post(OpenAiTransport.Operation operation, byte[] payload, long reservation) {
+        try {
+            return transport.post(operation, payload);
+        } catch (OpenAiTransport.NotDispatched failure) {
+            settleUnsent(operation, reservation);
+            throw failure;
+        }
+    }
+
+    private void settleUnsent(OpenAiTransport.Operation operation, long reservation) {
+        // JDBC may reject an interrupted caller. Restore cancellation after the independent settlement.
+        boolean interrupted = Thread.interrupted();
+        try {
+            if (operation == OpenAiTransport.Operation.COUNT) {
+                ledger.releaseUnsent(reservation);
+            } else {
+                ledger.settle(reservation, new Tokens(0, 0));
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     @Override

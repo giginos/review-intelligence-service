@@ -47,9 +47,6 @@ final class OpenAiTransport implements AutoCloseable {
     }
 
     JsonNode post(Operation operation, byte[] payload) {
-        if (Thread.currentThread().isInterrupted()) {
-            throw new IllegalStateException("Inference was interrupted.");
-        }
         var call = HttpRequest.newBuilder(origin.resolve(operation.path)).timeout(timeout)
                 .header("Content-Type", "application/json").header("Accept", "application/json")
                 .POST(singleUseBody(payload)).build();
@@ -83,6 +80,9 @@ final class OpenAiTransport implements AutoCloseable {
     }
 
     private HttpResponse<byte[]> exchange(HttpRequest call) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new NotDispatched();
+        }
         var pending = client.sendAsync(call, HttpResponse.BodyHandlers.limiting(
                 HttpResponse.BodyHandlers.ofByteArray(), MAX_RESPONSE_BYTES));
         try {
@@ -96,6 +96,12 @@ final class OpenAiTransport implements AutoCloseable {
             throw new IllegalStateException("Inference deadline exceeded.");
         } catch (ExecutionException _) {
             throw new IllegalStateException("Inference exchange failed.");
+        }
+    }
+
+    static final class NotDispatched extends IllegalStateException {
+        private NotDispatched() {
+            super("Inference was interrupted before dispatch.");
         }
     }
 
