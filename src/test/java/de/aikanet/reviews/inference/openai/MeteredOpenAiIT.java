@@ -23,6 +23,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 import org.springframework.data.relational.core.mapping.Table;
@@ -155,6 +156,33 @@ class MeteredOpenAiIT {
             }
             assertEquals(2, wire.counts.get());
             assertEquals(1, wire.generations.get());
+        }
+    }
+
+    @Test
+    void settlesOnlyPreflightWhenAuthorizationLookupTemporarilyFails() throws Exception {
+        var wire = new Wire(30);
+        var scope = authorize(PRICE, 1_000_000_000L);
+        try (var app = openApp(); var stub = new ResponsesStub(wire::respond)) {
+            var ledger = app.getBean(SpendLedger.class);
+            var proxy = new ProxyFactory(ledger);
+            proxy.setProxyTargetClass(true);
+            proxy.addAdvice((MethodInterceptor) invocation -> {
+                if ("isAuthorized".equals(invocation.getMethod().getName())) {
+                    throw new TransientDataAccessResourceException("Synthetic lookup failure");
+                }
+                return invocation.proceed();
+            });
+            try (var connector = connect(stub, (SpendLedger) proxy.getProxy(), scope, Method.STRUCTURED)) {
+                var failure = assertThrows(IllegalStateException.class, () -> connector.complete(REQUEST));
+                assertEquals("Evaluation authorization unavailable.", failure.getMessage());
+            }
+            assertEquals(1, wire.counts.get());
+            assertEquals(0, wire.generations.get());
+            assertCharge(app.getBean(JdbcAggregateOperations.class), scope, 125);
+            try (var connector = connect(stub, ledger, scope, Method.STRUCTURED)) {
+                assertEquals("{}", connector.complete(REQUEST).output());
+            }
         }
     }
 

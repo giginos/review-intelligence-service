@@ -1,5 +1,7 @@
 package de.aikanet.reviews.inference.openai;
 
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.JsonNode;
 
 import de.aikanet.reviews.inference.InferenceConnector;
@@ -38,13 +40,21 @@ final class MeteredOpenAiConnector implements InferenceConnector, AutoCloseable 
             ledger.settle(reservation, new Tokens(0, 0));
             throw new IllegalStateException("Evaluation input exceeded its token limit.");
         }
-        if (!ledger.isAuthorized(scope)) {
-            ledger.settle(reservation, new Tokens(0, 0));
+        if (!canGenerate()) {
+            settleUnsent(OpenAiTransport.Operation.GENERATE, reservation);
             throw new IllegalStateException("Evaluation authorization unavailable.");
         }
         var result = post(OpenAiTransport.Operation.GENERATE, payload.generation(), reservation);
         ledger.settle(reservation, OpenAiResponsesConnector.generationUsage(result, identity().modelVersion()));
         return OpenAiResponsesConnector.decode(result, identity().modelVersion());
+    }
+
+    private boolean canGenerate() {
+        try {
+            return ledger.isAuthorized(scope);
+        } catch (DataAccessException | TransactionException _) {
+            return false;
+        }
     }
 
     private JsonNode post(OpenAiTransport.Operation operation, byte[] payload, long reservation) {
